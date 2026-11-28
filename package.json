@@ -4,10 +4,10 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "seed:admin": "npx tsx --env-file=.env.local scripts/seed.ts",
-    "db:sync": "npx tsx --env-file=.env.local scripts/sync-indexes.ts",
-    "seed:admin:prod": "npx tsx scripts/seed.ts",
-    "db:sync:prod": "npx tsx scripts/sync-indexes.ts",
+    "seed:admin": "npx tsx --env-file=.env.local src/scripts/seed.ts",
+    "db:sync": "npx tsx --env-file=.env.local src/scripts/sync-indexes.ts",
+    "seed:admin:prod": "npx tsx src/scripts/seed.ts",
+    "db:sync:prod": "npx tsx src/scripts/sync-indexes.ts",
     "build": "npm run seed:admin:prod && npm run db:sync:prod && next build",
     "start": "next start",
     "lint": "eslint"
