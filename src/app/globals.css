@@ -1,0 +1,141 @@
+@import "tailwindcss";
+
+/*
+ * Brand tokens — swap these values when the brand changes.
+ * Every utility in the app (bg-primary, text-font-muted, font-title, …)
+ * is generated from this block, so nothing else needs editing.
+ */
+@theme {
+  --color-primary: #000000;
+  --color-secondary: #0f85ea;
+  --color-background: #fff;
+  --color-dark-background: #0a0a0a;
+  --color-font: #121212;
+  --color-font-muted: #afafaf;
+  --color-font-light: #e3e3e3;
+  --color-font-light-muted: #7c7c7c;
+}
+
+/*
+ * Fonts are self-hosted by next/font (see src/app/layout.tsx), which exposes
+ * them as CSS variables. `inline` makes the utilities reference those
+ * variables directly. The quoted family names are fallbacks.
+ */
+@theme inline {
+  --font-title: var(--font-libre-baskerville), "Libre Baskerville", serif;
+  --font-dms: var(--font-dm-sans), "DM Sans", sans-serif;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-background font-dms text-font antialiased;
+  }
+
+  /* Stop the page scrolling behind an open modal. */
+  html:has(dialog[open]) {
+    overflow: hidden;
+  }
+
+  ::selection {
+    @apply bg-secondary text-white;
+  }
+
+  /* Dual-handle price slider: two overlaid native range inputs. */
+  .range-thumb {
+    @apply pointer-events-none absolute inset-0 h-1 w-full appearance-none bg-transparent;
+  }
+  .range-thumb::-webkit-slider-thumb {
+    @apply pointer-events-auto size-4 cursor-grab appearance-none rounded-full border-2 border-primary bg-background shadow;
+  }
+  .range-thumb::-moz-range-thumb {
+    @apply pointer-events-auto size-4 cursor-grab rounded-full border-2 border-primary bg-background shadow;
+  }
+}
+
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+button {
+  cursor: pointer;
+}
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+input:-webkit-autofill:active {
+  -webkit-box-shadow: 0 0 0 1000px #ffffff inset !important;
+  box-shadow: 0 0 0 1000px #ffffff inset !important;
+
+  -webkit-text-fill-color: #121212 !important;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: hidden;
+}
+
+.tg-container {
+  @apply max-w-7xl w-full mx-auto px-7 md:px-16
+}
+
+.bodyEditor .tiptap {
+  min-height: 140px;
+  padding: 18px 16px;
+  outline: none;
+  font-size: 16px;
+  line-height: 1.5;
+  @apply text-sm
+}
+.bodyEditor .tiptap p {
+  margin: 0 0 14px;
+}
+.bodyEditor .tiptap h2 {
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+}
+.bodyEditor .tiptap h3 {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+.bodyEditor .tiptap blockquote {
+  border-left: 3px solid var(--color-primary);
+  padding-left: 16px;
+  font-size: 20px;
+  line-height: 1;
+  color: #333;
+}
+.bodyEditor .tiptap ul,
+.bodyEditor .tiptap ol {
+  padding-left: 22px;
+  line-height: 1.5;
+}
+.bodyEditor .tiptap ul {
+  @apply list-disc;
+}
+.bodyEditor .tiptap ol {
+  @apply list-decimal;
+}
+.bodyEditor .tiptap a {
+  color: #b36b00;
+  text-decoration: underline;
+}
+.bodyEditor .tiptap p.is-editor-empty:first-child::before,
+.bodyEditor .tiptap p.is-empty:first-child::before {
+  content: attr(data-placeholder);
+  color: #aaa;
+  float: left;
+  height: 0;
+  pointer-events: none;
+}

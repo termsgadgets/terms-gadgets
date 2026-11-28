@@ -1,0 +1,262 @@
+'use server';
+
+import { sendError, type ActionError } from "@/lib/actions";
+import { getAppUrl } from "@/lib/app-url";
+import { verifyUser } from "@/lib/auth";
+import { ORDER_STATUS_FLOW, TAX_RATE } from "@/lib/constants";
+import { isFreeDelivery } from "@/lib/utils";
+import { getStoreSettings } from "@/lib/settings";
+import { notifyLowStock, notifyNewOrder } from "@/lib/notifications";
+import { getAdminNotificationEmail, sendEmail } from "@/lib/email";
+import { adminNewOrderEmail, orderConfirmationEmail, orderStatusEmail } from "@/lib/email/templates";
+import { connectDB } from "@/lib/mongodb";
+import { toOrder } from "@/lib/order";
+import type { DBOrder, DBProduct, Order as OrderType, OrderItem, OrderStatus } from "@/lib/types";
+import { parseBody, placeOrderSchema, type PlaceOrderInput } from "@/lib/validation";
+import Order from "@/models/Order";
+import Product from "@/models/Product";
+import { isValidObjectId } from "mongoose";
+import { randomBytes } from "node:crypto";
+import { updateTag } from "next/cache";
+import { after } from "next/server";
+import { z } from "zod";
+
+const roundMoney = (n: number) => Math.round(n * 100) / 100;
+
+function generateOrderNumber() {
+  const date = new Date().toISOString().slice(2, 10).replace(/-/g, ""); // YYMMDD
+  return `TG-${date}-${randomBytes(3).toString("hex").toUpperCase()}`;
+}
+
+/**
+ * Checkout (replaces `api.placeOrder`).
+ *
+ * The client sends only product/variant ids and quantities. Prices, shipping
+ * and tax are recomputed here from the database, so a tampered cart can't
+ * change what is charged.
+ *
+ * Payment is by bank transfer to the account set in Admin → Settings (orders
+ * are refused until one is set). The order is created as `pending` / `unpaid`;
+ * the admin marks it paid once the transfer arrives, which is when stock is
+ * taken. A confirmation email with the transfer details goes to the customer,
+ * and a notification to ADMIN_NOTIFICATION_EMAIL if set.
+ */
+export async function placeOrderAction(
+  payload: PlaceOrderInput,
+): Promise<{ orderId: string; total: number } | ActionError> {
+  const input = parseBody(placeOrderSchema, payload);
+  if ("error" in input) return input;
+
+  try {
+    // Checkout is gated on sign-in in the UI too, but the action must enforce it itself.
+    const session = await verifyUser(true);
+    if (!session) return sendError("Please sign in to place your order.", "auth");
+
+    await connectDB();
+
+    const productIds = [...new Set(input.items.map((i) => i.productId))];
+    const products = await Product.find({ _id: { $in: productIds }, status: "active" }).lean<DBProduct[]>();
+    const byId = new Map(products.map((p) => [p._id.toString(), p]));
+
+    const items: (Omit<OrderItem, "productId" | "variantId"> & { product: string; variant?: string })[] = [];
+    const requestedPerProduct = new Map<string, number>();
+
+    for (const line of input.items) {
+      const product = byId.get(line.productId);
+      if (!product) return sendError("An item in your cart is no longer available", "items");
+
+      const variant = line.variantId
+        ? product.variants.find((v) => v._id.toString() === line.variantId)
+        : undefined;
+      if (line.variantId && !variant) {
+        return sendError(`The selected option for "${product.title}" is no longer available`, "items");
+      }
+
+      requestedPerProduct.set(line.productId, (requestedPerProduct.get(line.productId) ?? 0) + line.quantity);
+
+      items.push({
+        product: line.productId,
+        variant: variant?._id.toString(),
+        title: product.title,
+        variantLabel: variant?.label,
+        mediaUrl: variant?.mediaUrl ?? product.images?.[0] ?? product.variants[0]?.mediaUrl,
+        unitPrice: variant?.price ?? product.price,
+        quantity: line.quantity,
+      });
+    }
+
+    for (const [productId, quantity] of requestedPerProduct) {
+      const product = byId.get(productId)!;
+      if (product.inventory < quantity) {
+        return sendError(
+          product.inventory > 0
+            ? `Only ${product.inventory} of "${product.title}" left in stock`
+            : `"${product.title}" is out of stock`,
+          "items",
+        );
+      }
+    }
+
+    // Prices, timelines and the transfer account are set by the admin (Admin → Settings).
+    const { delivery, bank, freeShippingThreshold } = await getStoreSettings();
+    if (!bank) {
+      return sendError("Payment details aren't available yet, so orders can't be placed right now. Please try again later.");
+    }
+    const method = delivery.find((m) => m.id === input.shippingMethod) ?? delivery[0];
+    const subtotal = roundMoney(items.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0));
+    const shippingFee = isFreeDelivery(method.id, subtotal, freeShippingThreshold) ? 0 : method.price;
+    const tax = roundMoney(subtotal * TAX_RATE);
+    const total = roundMoney(subtotal + shippingFee + tax);
+
+    const order = await Order.create({
+      orderNumber: generateOrderNumber(),
+      user: session.userId,
+      email: input.email,
+      items,
+      shippingAddress: input.shippingAddress,
+      shippingMethod: { id: method.id, name: method.name, price: shippingFee },
+      subtotal,
+      shippingFee,
+      tax,
+      total,
+    });
+
+    updateTag("orders");
+
+    const placed = toOrder(order.toObject() as DBOrder);
+    const appUrl = await getAppUrl();
+    after(async () => {
+      // Bell notification + push to admins' devices.
+      await notifyNewOrder(placed);
+      await sendEmail({ to: placed.email, ...orderConfirmationEmail(placed, appUrl, bank) });
+      const adminInbox = getAdminNotificationEmail();
+      if (adminInbox) await sendEmail({ to: adminInbox, ...adminNewOrderEmail(placed, appUrl) });
+    });
+
+    return { orderId: placed.orderNumber, total };
+  } catch (error) {
+    console.error("placeOrderAction failed:", error);
+    return sendError("We couldn't place your order. You have not been charged.");
+  }
+}
+
+/* ─────────────────────────────── Admin ─────────────────────────────── */
+
+const updateStatusSchema = z.object({
+  orderId: z.string().refine((v) => isValidObjectId(v), "Invalid order"),
+  status: z.enum(["pending", "paid", "processing", "shipped", "delivered", "cancelled"]),
+});
+
+type StockLine = { product: string; quantity: number };
+
+/** Atomically takes stock for every line, or none: already-taken lines are returned on failure. */
+async function takeStock(lines: StockLine[]): Promise<string | null> {
+  const done: StockLine[] = [];
+  for (const line of lines) {
+    const res = await Product.updateOne(
+      { _id: line.product, inventory: { $gte: line.quantity } },
+      { $inc: { inventory: -line.quantity } },
+    );
+    if (res.modifiedCount === 0) {
+      await returnStock(done);
+      const product = await Product.findById(line.product).select("title inventory").lean<DBProduct>();
+      return product
+        ? `Not enough stock for "${product.title}" (${product.inventory} left).`
+        : "A product in this order no longer exists.";
+    }
+    done.push(line);
+  }
+  return null;
+}
+
+async function returnStock(lines: StockLine[]) {
+  if (!lines.length) return;
+  await Product.bulkWrite(
+    lines.map((line) => ({ updateOne: { filter: { _id: line.product }, update: { $inc: { inventory: line.quantity } } } })),
+  );
+}
+
+/** One line per product (an order can hold several variants of the same product). */
+function stockLines(order: DBOrder): StockLine[] {
+  const totals = new Map<string, number>();
+  for (const item of order.items) {
+    const id = item.product.toString();
+    totals.set(id, (totals.get(id) ?? 0) + item.quantity);
+  }
+  return [...totals].map(([product, quantity]) => ({ product, quantity }));
+}
+
+/**
+ * Admin: move an order to its next status (see ORDER_STATUS_FLOW).
+ * - → paid: takes stock and marks the payment paid.
+ * - paid/processing → cancelled: returns the stock.
+ * - paid, shipped, delivered, cancelled: emails the customer.
+ */
+export async function updateOrderStatusAction(
+  orderId: string,
+  status: OrderStatus,
+): Promise<{ success: true; order: OrderType } | ActionError> {
+  const session = await verifyUser(true);
+  if (!session || session.role !== "admin") return sendError("You don't have permission to update orders.");
+
+  const input = parseBody(updateStatusSchema, { orderId, status });
+  if ("error" in input) return input;
+
+  try {
+    await connectDB();
+
+    const current = await Order.findById(input.orderId).lean<DBOrder>();
+    if (!current) return sendError("Order not found.");
+
+    const allowed: readonly OrderStatus[] = ORDER_STATUS_FLOW[current.status];
+    if (!allowed.includes(input.status)) {
+      return sendError(`A ${current.status} order can't be marked ${input.status}.`);
+    }
+
+    const takingStock = input.status === "paid" && !current.inventoryDeducted;
+    const returningStock = input.status === "cancelled" && !!current.inventoryDeducted;
+
+    // Claim the transition first (only if nobody else changed the status meanwhile).
+    const claimed = await Order.findOneAndUpdate(
+      { _id: current._id, status: current.status },
+      {
+        $set: {
+          status: input.status,
+          ...(input.status === "paid" && { paymentStatus: "paid" }),
+          ...(takingStock && { inventoryDeducted: true }),
+          ...(returningStock && { inventoryDeducted: false }),
+        },
+      },
+      { new: true },
+    ).lean<DBOrder>();
+    if (!claimed) return sendError("This order was just updated by someone else. Refresh and try again.");
+
+    if (takingStock) {
+      const problem = await takeStock(stockLines(current));
+      if (problem) {
+        // Roll the status back; nothing else was changed.
+        await Order.updateOne(
+          { _id: current._id },
+          { $set: { status: current.status, paymentStatus: current.paymentStatus, inventoryDeducted: false } },
+        );
+        return sendError(problem);
+      }
+    }
+    if (returningStock) await returnStock(stockLines(current));
+
+    updateTag("orders");
+    if (takingStock || returningStock) updateTag("products");
+
+    const order = toOrder(claimed);
+    const appUrl = await getAppUrl();
+    const email = orderStatusEmail(order, appUrl);
+    if (email) after(() => sendEmail({ to: order.email, ...email }));
+    // Stock just went down: tell admins about anything now low or sold out.
+    if (takingStock) after(() => notifyLowStock(stockLines(current).map((l) => l.product)));
+
+    return { success: true, order };
+  } catch (error) {
+    console.error("updateOrderStatusAction failed:", error);
+    return sendError("The order couldn't be updated. Please try again.");
+  }
+}

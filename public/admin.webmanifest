@@ -1,0 +1,15 @@
+{
+  "id": "/admin",
+  "name": "Terms Gadgets Admin",
+  "short_name": "TG Admin",
+  "description": "Manage orders, products and settings for Terms Gadgets.",
+  "start_url": "/admin",
+  "scope": "/admin",
+  "display": "standalone",
+  "background_color": "#0a0a0a",
+  "theme_color": "#0a0a0a",
+  "icons": [
+    { "src": "/admin-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/admin-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}
