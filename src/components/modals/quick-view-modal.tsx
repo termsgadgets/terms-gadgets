@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { ChevronLeft, ChevronRight, Minus, Plus, Truck } from "lucide-react";
+import { ChevronLeft, ChevronRight, Minus, Plus, Truck, X } from "lucide-react";
 import { useState } from "react";
 import { cart } from "@/lib/cart-store";
 import type { Product } from "@/lib/types";
@@ -127,8 +127,9 @@ function QuickViewBody({
         <button
           type="button"
           onClick={onClose}
-          className="mb-4 self-end text-sm text-font-light-muted hover:text-font"
+          className="mb-4 flex h-9 items-center gap-1.5 self-end rounded-full border border-font-light bg-background/90 px-3.5 text-sm text-font transition hover:bg-font-light/40"
         >
+          <X className="size-4" aria-hidden />
           Close
         </button>
         {category && <p className="text-xs tracking-wider text-font-light-muted uppercase">{category}</p>}

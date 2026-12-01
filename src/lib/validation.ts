@@ -107,9 +107,13 @@ export const shippingAddressSchema = z.object({
   phone: requiredText("Phone", 30),
 });
 
-export const placeOrderSchema = z.object({
-  email: emailSchema,
-  items: z
+/** Store pickup: no address, just who's collecting and how to reach them. */
+export const pickupContactSchema = z.object({
+  name: requiredText("Full name", 100),
+  phone: requiredText("Phone", 30),
+});
+
+const orderItemsSchema = z
     .array(
       z.object({
         productId: objectIdSchema,
@@ -118,10 +122,23 @@ export const placeOrderSchema = z.object({
       }),
     )
     .min(1, "Your cart is empty")
-    .max(50, "Too many items in one order"),
-  shippingAddress: shippingAddressSchema,
-  shippingMethod: z.enum(SHIPPING_METHOD_IDS),
-});
+    .max(50, "Too many items in one order");
+
+export const placeOrderSchema = z.discriminatedUnion("fulfillment", [
+  z.object({
+    fulfillment: z.literal("delivery"),
+    email: emailSchema,
+    items: orderItemsSchema,
+    shippingAddress: shippingAddressSchema,
+    shippingMethod: z.enum(SHIPPING_METHOD_IDS),
+  }),
+  z.object({
+    fulfillment: z.literal("pickup"),
+    email: emailSchema,
+    items: orderItemsSchema,
+    contact: pickupContactSchema,
+  }),
+], { error: "Choose delivery or store pickup" });
 
 export type PlaceOrderInput = z.input<typeof placeOrderSchema>;
 
@@ -268,6 +285,28 @@ export const bankDetailsSchema = z
       ctx.addIssue({ code: "custom", message: "Account number must be 10 digits", path: ["accountNumber"] });
     else if (!b.accountName) ctx.addIssue({ code: "custom", message: "Enter the account name", path: ["accountName"] });
     return b;
+  });
+
+/** Store pickup location. Address and phone, or nothing at all (pickup turned off). */
+export const pickupLocationSchema = z
+  .object({
+    address: z.string().trim().max(300, "Pickup address is too long"),
+    phone: z.string().trim().max(30, "Phone number is too long"),
+    email: z.string().trim().max(255, "Email is too long"),
+    hours: z.string().trim().max(120, "Opening hours are too long"),
+  })
+  .transform((p, ctx) => {
+    if (!p.address && !p.phone && !p.email && !p.hours) return null;
+    if (!p.address) ctx.addIssue({ code: "custom", message: "Enter the pickup address", path: ["pickupAddress"] });
+    else if (!p.phone) ctx.addIssue({ code: "custom", message: "Enter a phone number customers can call", path: ["pickupPhone"] });
+    else if (p.email && !z.email().safeParse(p.email).success)
+      ctx.addIssue({ code: "custom", message: "Enter a valid email address", path: ["pickupEmail"] });
+    return {
+      address: p.address,
+      phone: p.phone,
+      ...(p.email && { email: p.email.toLowerCase() }),
+      ...(p.hours && { hours: p.hours }),
+    };
   });
 
 export const storeSettingsSchema = z.object({

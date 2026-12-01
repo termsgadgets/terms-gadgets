@@ -191,16 +191,27 @@ function OrderDetails({ order }: { order: Order }) {
       </div>
 
       <div className="space-y-4 text-sm">
-        <div>
-          <p className="mb-1.5 text-xs font-medium tracking-wide text-stone-500 uppercase">Ship to</p>
-          <address className="leading-relaxed text-stone-700 not-italic">
-            {a.name}
-            <br />
-            {a.address}
-            <br />
-            {a.city}, {a.region}
-          </address>
-        </div>
+        {order.fulfillment === "pickup" ? (
+          <div>
+            <p className="mb-1.5 text-xs font-medium tracking-wide text-stone-500 uppercase">Store pickup</p>
+            <p className="leading-relaxed text-stone-700">
+              {a.name} will collect this order from the shop.
+              <br />
+              <span className="text-stone-500">&quot;Shipped&quot; tells them it&apos;s ready; &quot;Delivered&quot; means it was collected.</span>
+            </p>
+          </div>
+        ) : (
+          <div>
+            <p className="mb-1.5 text-xs font-medium tracking-wide text-stone-500 uppercase">Ship to</p>
+            <address className="leading-relaxed text-stone-700 not-italic">
+              {a.name}
+              <br />
+              {a.address}
+              <br />
+              {a.city}, {a.region}
+            </address>
+          </div>
+        )}
         <div>
           <p className="mb-1.5 text-xs font-medium tracking-wide text-stone-500 uppercase">Contact</p>
           <p className="text-stone-700">{order.email}</p>

@@ -216,10 +216,24 @@ function OrderRow({ order }: { order: Order }) {
             <Row label="Total" value={formatPrice(order.total)} strong />
           </dl>
 
-          <div className="border-t border-font-light pt-3 text-xs text-font-light-muted">
-            <p className="mb-1 font-medium text-font">Delivering to</p>
-            <p>{formatOrderAddress(address)}</p>
-          </div>
+          {order.fulfillment === "pickup" ? (
+            <div className="border-t border-font-light pt-3 text-xs text-font-light-muted">
+              <p className="mb-1 font-medium text-font">Collect from our store</p>
+              {order.pickupLocation && (
+                <>
+                  <p>{order.pickupLocation.address}</p>
+                  <p>
+                    {[order.pickupLocation.phone, order.pickupLocation.email, order.pickupLocation.hours].filter(Boolean).join(" · ")}
+                  </p>
+                </>
+              )}
+            </div>
+          ) : (
+            <div className="border-t border-font-light pt-3 text-xs text-font-light-muted">
+              <p className="mb-1 font-medium text-font">Delivering to</p>
+              <p>{formatOrderAddress(address)}</p>
+            </div>
+          )}
         </div>
       )}
     </li>

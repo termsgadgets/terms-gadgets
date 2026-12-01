@@ -34,6 +34,19 @@ const storeSettingsSchema = new Schema(
       ),
       default: undefined,
     },
+    // Where customers collect "store pickup" orders. Unset = pickup isn't offered.
+    pickup: {
+      type: new Schema(
+        {
+          address: { type: String, required: true, trim: true },
+          phone: { type: String, required: true, trim: true },
+          email: { type: String, trim: true },
+          hours: { type: String, trim: true },
+        },
+        { _id: false },
+      ),
+      default: undefined,
+    },
   },
   { timestamps: true },
 );

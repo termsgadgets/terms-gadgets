@@ -80,9 +80,39 @@ function itemsTable(order: Order) {
 
 function addressBlock(order: Order) {
   const a = order.shippingAddress;
-  const lines = [a.name, a.address, `${a.city}, ${a.region}`, a.phone];
+  const lines = [a.name, a.address, [a.city, a.region].filter(Boolean).join(", "), a.phone];
   return `<p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#444">${lines.filter(Boolean).map(esc).join("<br>")}</p>`;
 }
+
+/** Pickup orders: where to collect the order and how to reach the shop. */
+function pickupBlock(order: Order) {
+  const loc = order.pickupLocation;
+  if (!loc) return "";
+  const lines = [
+    esc(loc.address),
+    `Phone: ${esc(loc.phone)}`,
+    ...(loc.email ? [`Email: ${esc(loc.email)}`] : []),
+    ...(loc.hours ? [`Opening hours: ${esc(loc.hours)}`] : []),
+  ];
+  return (
+    `<p style="margin:0 0 6px;font-size:13px;font-weight:600">Collect your order from</p>` +
+    `<p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#444">${lines.join("<br>")}</p>`
+  );
+}
+
+function pickupText(order: Order) {
+  const loc = order.pickupLocation;
+  if (!loc) return "";
+  return [
+    "Collect your order from:",
+    loc.address,
+    `Phone: ${loc.phone}`,
+    ...(loc.email ? [`Email: ${loc.email}`] : []),
+    ...(loc.hours ? [`Opening hours: ${loc.hours}`] : []),
+  ].join("\n");
+}
+
+const isPickup = (order: Order) => order.fulfillment === "pickup";
 
 const itemsText = (order: Order) =>
   [
@@ -135,15 +165,18 @@ export function orderConfirmationEmail(order: Order, appUrl: string, bank: BankD
       preheader: `We've received your order ${order.orderNumber}.`,
       heading: "Thanks for your order",
       body:
-        p(`Hi ${esc(name)}, we've received your order <strong>${esc(order.orderNumber)}</strong>. If you haven't already, please transfer the total to the account below, using your order number as the reference. We'll confirm once the payment arrives and email you again when your order is on its way.`) +
+        p(`Hi ${esc(name)}, we've received your order <strong>${esc(order.orderNumber)}</strong>. If you haven't already, please transfer the total to the account below, using your order number as the reference. We'll confirm once the payment arrives and email you again when your order is ${isPickup(order) ? "ready to collect" : "on its way"}.`) +
         transferBlock(order, bank) +
         itemsTable(order) +
-        `<p style="margin:0 0 6px;font-size:13px;font-weight:600">Delivering to</p>` +
-        addressBlock(order) +
-        p(`<span style="color:#7c7c7c;font-size:13px">${esc(order.shippingMethod.name)} delivery</span>`) +
+        (isPickup(order)
+          ? pickupBlock(order) +
+            p(`<span style="color:#7c7c7c;font-size:13px">Bring your order number when you come. If you have any questions, call or email us using the details above.</span>`)
+          : `<p style="margin:0 0 6px;font-size:13px;font-weight:600">Delivering to</p>` +
+            addressBlock(order) +
+            p(`<span style="color:#7c7c7c;font-size:13px">${esc(order.shippingMethod.name)} delivery</span>`)) +
         `<p style="margin:0">${button(appUrl, "Continue shopping")}</p>`,
     }),
-    text: `Hi ${name},\n\nWe've received your order ${order.orderNumber}.\n\nIf you haven't already, please transfer ${formatPrice(order.total)} to:\nBank: ${bank.bankName}\nAccount number: ${bank.accountNumber}\nAccount name: ${bank.accountName}\nReference: ${order.orderNumber}\n\n${itemsText(order)}\n\nWe'll confirm once the payment arrives and email you again when it ships.\n${appUrl}`,
+    text: `Hi ${name},\n\nWe've received your order ${order.orderNumber}.\n\nIf you haven't already, please transfer ${formatPrice(order.total)} to:\nBank: ${bank.bankName}\nAccount number: ${bank.accountNumber}\nAccount name: ${bank.accountName}\nReference: ${order.orderNumber}\n\n${itemsText(order)}\n\n${isPickup(order) ? `${pickupText(order)}\n\nWe'll confirm once the payment arrives and email you again when your order is ready to collect.` : "We'll confirm once the payment arrives and email you again when it ships."}\n${appUrl}`,
   };
 }
 
@@ -155,11 +188,11 @@ export function adminNewOrderEmail(order: Order, appUrl: string): Template {
       preheader: `${customer} placed an order for ${formatPrice(order.total)}.`,
       heading: `New order ${order.orderNumber}`,
       body:
-        p(`<strong>${esc(customer)}</strong> (${esc(order.email)}) placed an order.`) +
+        p(`<strong>${esc(customer)}</strong> (${esc(order.email)}) placed an order${isPickup(order) ? ` for <strong>store pickup</strong> (phone: ${esc(order.shippingAddress.phone)})` : ""}.`) +
         itemsTable(order) +
         `<p style="margin:0">${button(`${appUrl}/admin/orders`, "Open orders")}</p>`,
     }),
-    text: `New order ${order.orderNumber} from ${customer} (${order.email})\n\n${itemsText(order)}\n\n${appUrl}/admin/orders`,
+    text: `New order ${order.orderNumber} from ${customer} (${order.email})${isPickup(order) ? ` for store pickup (phone: ${order.shippingAddress.phone})` : ""}\n\n${itemsText(order)}\n\n${appUrl}/admin/orders`,
   };
 }
 
@@ -186,9 +219,24 @@ const STATUS_COPY: Partial<Record<OrderStatus, { subject: string; heading: strin
   },
 };
 
+/** Pickup orders aren't shipped or delivered: "shipped" means ready to collect, "delivered" means collected. */
+const PICKUP_STATUS_COPY: Partial<Record<OrderStatus, { subject: string; heading: string; message: string }>> = {
+  shipped: {
+    subject: "Your order is ready for pickup",
+    heading: "Ready for pickup",
+    message: "Good news — your order is ready. Come by the shop with your order number to collect it.",
+  },
+  delivered: {
+    subject: "Your order was collected",
+    heading: "Collected",
+    message: "Your order has been collected. We hope you enjoy your new gadgets!",
+  },
+};
+
 /** Customer update after an admin changes the order status. `null` for statuses that don't notify. */
 export function orderStatusEmail(order: Order, appUrl: string): Template | null {
-  const copy = STATUS_COPY[order.status];
+  const copy = (isPickup(order) && PICKUP_STATUS_COPY[order.status]) || STATUS_COPY[order.status];
+  const pickupInfo = isPickup(order) && order.status === "shipped";
   if (!copy) return null;
   return {
     subject: `${copy.subject} · ${order.orderNumber}`,
@@ -198,10 +246,11 @@ export function orderStatusEmail(order: Order, appUrl: string): Template | null 
       body:
         p(`Hi ${esc(firstName(order))}, ${esc(copy.message)}`) +
         p(`Order <strong>${esc(order.orderNumber)}</strong>`) +
+        (pickupInfo ? pickupBlock(order) : "") +
         itemsTable(order) +
         `<p style="margin:0">${button(appUrl, `Visit ${BRAND}`)}</p>`,
     }),
-    text: `Hi ${firstName(order)},\n\n${copy.message}\n\nOrder ${order.orderNumber}\n\n${itemsText(order)}\n\n${appUrl}`,
+    text: `Hi ${firstName(order)},\n\n${copy.message}\n\nOrder ${order.orderNumber}\n\n${pickupInfo ? `${pickupText(order)}\n\n` : ""}${itemsText(order)}\n\n${appUrl}`,
   };
 }
 

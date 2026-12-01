@@ -117,6 +117,18 @@ export type BankDetails = {
   accountName: string;
 };
 
+/** How the customer gets their order: delivered to them, or collected from the shop. */
+export type FulfillmentType = "delivery" | "pickup";
+
+/** Where customers collect pickup orders, and how to reach the shop (set by the admin). */
+export type PickupLocation = {
+  address: string;
+  phone: string;
+  email?: string;
+  /** Free text, e.g. "Mon–Sat, 9am–6pm". */
+  hours?: string;
+};
+
 /** Store settings that the storefront needs (all safe to show publicly). */
 export type StoreSettings = {
   delivery: DeliveryOption[];
@@ -124,6 +136,8 @@ export type StoreSettings = {
   freeShippingThreshold: number | null;
   /** null until an admin adds the account in Admin → Settings. */
   bank: BankDetails | null;
+  /** null until an admin adds a pickup address; store pickup isn't offered without one. */
+  pickup: PickupLocation | null;
 };
 export type OrderStatus = "pending" | "paid" | "processing" | "shipped" | "delivered" | "cancelled";
 export type PaymentStatus = "unpaid" | "paid" | "failed" | "refunded";
@@ -164,8 +178,12 @@ export type Order = {
   userId?: string;
   email: string;
   items: OrderItem[];
+  fulfillment: FulfillmentType;
+  /** For pickup orders only the name and phone are filled in. */
   shippingAddress: ShippingAddress;
-  shippingMethod: { id: ShippingMethodId; name: string; price: number };
+  shippingMethod: { id: ShippingMethodId | "pickup"; name: string; price: number };
+  /** Pickup orders: the shop's details as they were when the order was placed. */
+  pickupLocation?: PickupLocation;
   subtotal: number;
   shippingFee: number;
   tax: number;
@@ -354,8 +372,11 @@ export type DBOrder = DBDoc & {
     product: Types.ObjectId;
     variant?: Types.ObjectId;
   })[];
+  /** Missing on orders placed before store pickup existed (= delivery). */
+  fulfillment?: FulfillmentType;
   shippingAddress: Partial<ShippingAddress> & LegacyShippingAddress;
   shippingMethod: Order["shippingMethod"];
+  pickupLocation?: PickupLocation;
   subtotal: number;
   shippingFee: number;
   tax: number;

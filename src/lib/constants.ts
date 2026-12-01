@@ -29,6 +29,9 @@ export const SHIPPING_METHOD_NAMES: Record<ShippingMethodId, string> = {
   express: "Express",
 };
 
+/** Shown on orders the customer collects from the shop (always free). */
+export const PICKUP_METHOD_NAME = "Store pickup";
+
 /**
  * Delivery prices and timelines used until an admin saves their own in
  * Admin → Settings (stored in the StoreSettings collection).

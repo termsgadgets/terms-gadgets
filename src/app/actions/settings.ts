@@ -3,7 +3,7 @@
 import { sendError, type ActionError } from "@/lib/actions";
 import { verifyUser } from "@/lib/auth";
 import { connectDB } from "@/lib/mongodb";
-import { bankDetailsSchema, deliverySettingsSchema, freeShippingThresholdSchema, parseBody } from "@/lib/validation";
+import { bankDetailsSchema, deliverySettingsSchema, freeShippingThresholdSchema, parseBody, pickupLocationSchema } from "@/lib/validation";
 import StoreSettings from "@/models/StoreSettings";
 import { updateTag } from "next/cache";
 
@@ -12,9 +12,10 @@ import { updateTag } from "next/cache";
  * Form fields: `standardPrice`, `standardMinDays`, `standardMaxDays`, and the
  * same for `express` (delivery window in business days, 0 = same day),
  * `freeShippingThreshold` (empty = no free delivery), and `bankName`, `accountNumber`, `accountName` (bank transfer;
- * all three or none).
+ * all three or none), and `pickupAddress`, `pickupPhone`, `pickupEmail`, `pickupHours` (store pickup;
+ * all empty = pickup not offered).
  * New orders use these straight away; existing orders keep what they were charged.
- * Error `path`s: "standard" | "express" | "freeShippingThreshold" | "bankName" | "accountNumber" | "accountName".
+ * Error `path`s: "standard" | "express" | "freeShippingThreshold" | "bankName" | "accountNumber" | "accountName" | "pickupAddress" | "pickupPhone" | "pickupEmail".
  */
 export async function updateStoreSettingsAction(
   prevState: unknown,
@@ -44,15 +45,28 @@ export async function updateStoreSettingsAction(
   });
   if (bank && "error" in bank) return bank;
 
+  const pickup = parseBody(pickupLocationSchema, {
+    address: text("pickupAddress"),
+    phone: text("pickupPhone"),
+    email: text("pickupEmail"),
+    hours: text("pickupHours"),
+  });
+  if (pickup && "error" in pickup) return pickup;
+
   try {
     await connectDB();
     // $set replaces each delivery option whole, so the old free-text `eta` goes too.
+    // A null threshold is saved as null (= turned off), not removed (= default).
+    const $set: Record<string, unknown> = { delivery, freeShippingThreshold: threshold };
+    const $unset: Record<string, 1> = {};
+    if (bank) $set.bank = bank;
+    else $unset.bank = 1;
+    if (pickup) $set.pickup = pickup;
+    else $unset.pickup = 1;
+
     await StoreSettings.updateOne(
       { key: "store" },
-      // A null threshold is saved as null (= turned off), not removed (= default).
-      bank
-        ? { $set: { delivery, freeShippingThreshold: threshold, bank } }
-        : { $set: { delivery, freeShippingThreshold: threshold }, $unset: { bank: 1 } },
+      Object.keys($unset).length ? { $set, $unset } : { $set },
       { upsert: true, runValidators: true },
     );
     // Checkout, order pricing and the confirmation email read the "settings" tag.

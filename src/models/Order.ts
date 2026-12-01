@@ -13,22 +13,34 @@ const orderItemSchema = new Schema({
 
 // Older orders were saved with firstName/lastName/address1/address2/postalCode/country;
 // lib/order.ts converts those when reading. `strict: false` keeps them intact on save.
+// Pickup orders only have the name and phone; the address fields stay empty.
 const shippingAddressSchema = new Schema({
   name: { type: String, required: true },
-  address: { type: String, required: true },
-  city: { type: String, required: true },
-  region: { type: String, required: true },
+  address: { type: String, default: "" },
+  city: { type: String, default: "" },
+  region: { type: String, default: "" },
   phone: { type: String, required: true },
 }, { _id: false, strict: false });
+
+// The shop's pickup details at the time of the order, so later edits don't change it.
+const pickupLocationSchema = new Schema({
+  address: { type: String, required: true },
+  phone: { type: String, required: true },
+  email: { type: String },
+  hours: { type: String },
+}, { _id: false });
 
 const orderSchema = new Schema({
   orderNumber: { type: String, required: true, unique: true },
   user: { type: Schema.Types.ObjectId, ref: "User" },
   email: { type: String, required: true, lowercase: true, trim: true },
   items: { type: [orderItemSchema], required: true },
+  // Orders from before store pickup existed have no value and count as delivery.
+  fulfillment: { type: String, enum: ["delivery", "pickup"], default: "delivery" },
   shippingAddress: { type: shippingAddressSchema, required: true },
+  pickupLocation: { type: pickupLocationSchema, default: undefined },
   shippingMethod: {
-    id: { type: String, enum: ["standard", "express"], required: true },
+    id: { type: String, enum: ["standard", "express", "pickup"], required: true },
     name: { type: String, required: true },
     price: { type: Number, required: true },
   },

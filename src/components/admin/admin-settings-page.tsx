@@ -6,7 +6,7 @@ import { isActionError } from "@/lib/actions";
 import { MAX_DELIVERY_DAYS } from "@/lib/constants";
 import type { DeliveryOption, StoreSettings } from "@/lib/types";
 import { CURRENCY_SYMBOL, formatDeliveryEta } from "@/lib/utils";
-import { CheckCircle2, KeyRound, Landmark, Loader2, Truck } from "lucide-react";
+import { CheckCircle2, KeyRound, Landmark, Loader2, Store, Truck } from "lucide-react";
 import { startTransition, useActionState, useRef, useState, type FormEvent, type ReactNode } from "react";
 import TextField from "../ui/text-field";
 
@@ -149,6 +149,55 @@ export default function AdminSettingsPage({ settings }: { settings: StoreSetting
             hint="Clear all three fields to remove the account."
             error={error?.path === "accountName" ? error.error : undefined}
             extraProps={{ maxLength: 100, autoComplete: "off", defaultValue: settings.bank?.accountName }}
+          />
+        </Section>
+
+        <Section
+          icon={<Store className="size-5" />}
+          title="Store pickup"
+          description="Lets customers collect their order from your shop for free instead of having it delivered. After ordering, they're shown these details so they can reach you and find the shop."
+        >
+          {!settings.pickup && (
+            <p className="-mt-1 rounded-lg bg-stone-100 px-3 py-2 text-xs text-stone-600">
+              Pickup is off. Add an address and phone number to offer it at checkout.
+            </p>
+          )}
+          <TextField
+            label="Pickup address"
+            id="pickupAddress"
+            name="pickupAddress"
+            placeholder="e.g. Shop 12, Computer Village, Ikeja, Lagos"
+            error={error?.path === "pickupAddress" ? error.error : undefined}
+            extraProps={{ maxLength: 300, autoComplete: "off", defaultValue: settings.pickup?.address }}
+          />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <TextField
+              label="Phone number"
+              id="pickupPhone"
+              name="pickupPhone"
+              type="tel"
+              placeholder="e.g. 0803 123 4567"
+              error={error?.path === "pickupPhone" ? error.error : undefined}
+              extraProps={{ maxLength: 30, autoComplete: "off", defaultValue: settings.pickup?.phone }}
+            />
+            <TextField
+              label="Email (optional)"
+              id="pickupEmail"
+              name="pickupEmail"
+              type="email"
+              placeholder="e.g. hello@termsgadgets.com"
+              error={error?.path === "pickupEmail" ? error.error : undefined}
+              extraProps={{ maxLength: 255, autoComplete: "off", defaultValue: settings.pickup?.email }}
+            />
+          </div>
+          <TextField
+            label="Opening hours (optional)"
+            id="pickupHours"
+            name="pickupHours"
+            placeholder="e.g. Mon–Sat, 9am–6pm"
+            hint="Clear every field to stop offering pickup."
+            error={error?.path === "pickupHours" ? error.error : undefined}
+            extraProps={{ maxLength: 120, autoComplete: "off", defaultValue: settings.pickup?.hours }}
           />
         </Section>
       </form>

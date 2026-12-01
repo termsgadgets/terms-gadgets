@@ -1,19 +1,22 @@
 "use client";
 
 import Image from "next/image";
-import { Check, ChevronDown, ChevronLeft, CircleCheckBig, Copy, Landmark } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, CircleCheckBig, Clock, Copy, Landmark, Mail, MapPin, Phone, Store, Truck } from "lucide-react";
 import { useEffect, useState } from "react";
 import { getAddressesAction } from "@/app/actions/account";
 import { placeOrderAction } from "@/app/actions/orders";
 import { isActionError } from "@/lib/actions";
 import { cart, useCart } from "@/lib/cart-store";
-import type { BankDetails, CartItem, SavedAddress, ShippingMethodId, StoreSettings } from "@/lib/types";
+import type { BankDetails, CartItem, FulfillmentType, PickupLocation, SavedAddress, ShippingMethodId, StoreSettings } from "@/lib/types";
 import { cn, formatPrice, isFreeDelivery, productImage, productPrice } from "@/lib/utils";
 import { useUI } from "../providers";
 import { Button, Field } from "../ui/form";
 import { Modal } from "../ui/modal";
 
-const STEPS = ["Information", "Delivery", "Payment"] as const;
+type StepName = "Information" | "Delivery" | "Payment";
+// Pickup orders skip the delivery-method step.
+const DELIVERY_STEPS: StepName[] = ["Information", "Delivery", "Payment"];
+const PICKUP_STEPS: StepName[] = ["Information", "Payment"];
 
 type Values = Record<string, string>;
 
@@ -39,15 +42,20 @@ function CheckoutBody({ settings }: { settings: StoreSettings }) {
   const [values, setValues] = useState<Values>({ email: user?.email ?? "", shippingMethod: "standard" });
   const [placing, setPlacing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [order, setOrder] = useState<{ id: string; email: string; total: number } | null>(null);
+  const [order, setOrder] = useState<{ id: string; email: string; total: number; fulfillment: FulfillmentType } | null>(null);
   // Bumped to remount the address fields after picking a saved address.
   const [addressKey, setAddressKey] = useState(0);
-  const { bank } = settings;
+  const { bank, pickup } = settings;
+  // Store pickup is only offered once the admin has set a pickup address.
+  const [fulfillment, setFulfillment] = useState<FulfillmentType>("delivery");
+  const isPickup = fulfillment === "pickup" && !!pickup;
+  const STEPS = isPickup ? PICKUP_STEPS : DELIVERY_STEPS;
+  const current = STEPS[Math.min(step, STEPS.length - 1)];
 
   // Delivery prices/timelines are set by the admin; the server re-prices the order anyway.
   const deliveryOptions = settings.delivery;
   const method = deliveryOptions.find((m) => m.id === values.shippingMethod) ?? deliveryOptions[0];
-  const shipping = isFreeDelivery(method.id, subtotal, settings.freeShippingThreshold) ? 0 : method.price;
+  const shipping = isPickup || isFreeDelivery(method.id, subtotal, settings.freeShippingThreshold) ? 0 : method.price;
   // Item prices already include VAT (see customerPrice), so nothing is added on top.
   const total = subtotal + shipping;
 
@@ -61,9 +69,12 @@ function CheckoutBody({ settings }: { settings: StoreSettings }) {
           below and use your order number as the reference.
         </p>
         {bank && <TransferDetails bank={bank} amount={order.total} reference={order.id} className="mt-6 text-left" />}
+        {order.fulfillment === "pickup" && pickup && <PickupDetails pickup={pickup} className="mt-4 text-left" />}
         <p className="mt-4 text-xs text-font-light-muted">
           We&apos;ve emailed these details to <strong className="text-font">{order.email}</strong>. We&apos;ll confirm
-          once your payment arrives. You can follow your order under Account → Orders.
+          once your payment arrives
+          {order.fulfillment === "pickup" ? " and let you know when your order is ready to collect" : ""}. You can
+          follow your order under Account → Orders.
         </p>
         <Button className="mt-8" onClick={close}>
           Continue shopping
@@ -95,24 +106,35 @@ function CheckoutBody({ settings }: { settings: StoreSettings }) {
     setPlacing(true);
     setError(null);
     // Only ids and quantities are sent; the server re-prices everything.
-    placeOrderAction({
-      email: merged.email,
-      items: items.map((i) => ({ productId: i.product.id, variantId: i.variantId, quantity: i.quantity })),
-      shippingAddress: {
-        name: merged.name,
-        address: merged.address,
-        city: merged.city,
-        region: merged.region,
-        phone: merged.phone,
-      },
-      shippingMethod: merged.shippingMethod as ShippingMethodId,
-    })
+    const orderItems = items.map((i) => ({ productId: i.product.id, variantId: i.variantId, quantity: i.quantity }));
+    placeOrderAction(
+      isPickup
+        ? {
+            fulfillment: "pickup",
+            email: merged.email,
+            items: orderItems,
+            contact: { name: merged.name, phone: merged.phone },
+          }
+        : {
+            fulfillment: "delivery",
+            email: merged.email,
+            items: orderItems,
+            shippingAddress: {
+              name: merged.name,
+              address: merged.address,
+              city: merged.city,
+              region: merged.region,
+              phone: merged.phone,
+            },
+            shippingMethod: merged.shippingMethod as ShippingMethodId,
+          },
+    )
       .then((result) => {
         if (isActionError(result)) {
           setError(result.error);
           return;
         }
-        setOrder({ id: result.orderId, email: merged.email, total: result.total });
+        setOrder({ id: result.orderId, email: merged.email, total: result.total, fulfillment: isPickup ? "pickup" : "delivery" });
         cart.clear();
       })
       .catch(() => setError("We couldn't place your order. Please try again."))
@@ -122,10 +144,10 @@ function CheckoutBody({ settings }: { settings: StoreSettings }) {
   return (
     <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_22rem]">
       <div className="min-w-0 px-5 pt-5 pb-6 md:p-8">
-        <Stepper step={step} onStep={setStep} />
+        <Stepper steps={STEPS} step={step} onStep={setStep} />
 
         <form onSubmit={next} className="mt-5 space-y-4 md:mt-8 md:space-y-5">
-          {step === 0 && (
+          {current === "Information" && (
             <>
               <div className="flex items-center justify-between">
                 <h3 className="font-title text-lg">Contact</h3>
@@ -140,6 +162,48 @@ function CheckoutBody({ settings }: { settings: StoreSettings }) {
                 )}
               </div>
               <Field label="Email" name="email" type="email" autoComplete="email" required defaultValue={values.email} />
+
+              {pickup && (
+                <fieldset className="pt-2">
+                  <legend className="font-title text-lg">How would you like to get your order?</legend>
+                  <p className="mt-1 text-xs text-font-light-muted md:text-sm">
+                    Have it brought to your door, or collect it yourself from our shop.
+                  </p>
+                  <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+                    <FulfillmentOption
+                      value="delivery"
+                      checked={!isPickup}
+                      onSelect={setFulfillment}
+                      icon={<Truck className="size-4" />}
+                      title="Deliver to me"
+                      description="We'll send it to your address. You'll choose standard or express delivery next."
+                    />
+                    <FulfillmentOption
+                      value="pickup"
+                      checked={isPickup}
+                      onSelect={setFulfillment}
+                      icon={<Store className="size-4" />}
+                      title="Pick up from our store"
+                      badge="Free"
+                      description="Collect it from our shop at no delivery cost. We'll share our address and contact details once you've ordered."
+                    />
+                  </div>
+                </fieldset>
+              )}
+
+              {isPickup ? (
+                <div key="pickup" className="space-y-5">
+                  <div className="pt-2">
+                    <h3 className="font-title text-lg">Who&apos;s picking up?</h3>
+                    <p className="mt-1 text-xs text-font-light-muted md:text-sm">
+                      We&apos;ll use this to reach you when your order is ready and to hand it to the right person.
+                    </p>
+                  </div>
+                  <Field label="Full name" name="name" autoComplete="name" required maxLength={100} defaultValue={values.name ?? user?.name} />
+                  <Field label="Phone" name="phone" type="tel" autoComplete="tel" required maxLength={30} defaultValue={values.phone} />
+                </div>
+              ) : (
+              <>
               <h3 className="pt-2 font-title text-lg">Delivery address</h3>
               {user && (
                 <SavedAddressPicker
@@ -158,10 +222,12 @@ function CheckoutBody({ settings }: { settings: StoreSettings }) {
                 </div>
                 <Field label="Phone" name="phone" type="tel" autoComplete="tel" required maxLength={30} defaultValue={values.phone} />
               </div>
+              </>
+              )}
             </>
           )}
 
-          {step === 1 && (
+          {current === "Delivery" && (
             <>
               <h3 className="font-title text-lg">Delivery method</h3>
               <div className="space-y-2.5">
@@ -197,7 +263,7 @@ function CheckoutBody({ settings }: { settings: StoreSettings }) {
             </>
           )}
 
-          {step === 2 && (
+          {current === "Payment" && (
             <>
               <h3 className="flex items-center gap-2 font-title text-lg">
                 <Landmark className="size-4" /> Pay by bank transfer
@@ -215,11 +281,15 @@ function CheckoutBody({ settings }: { settings: StoreSettings }) {
                   Bank transfer details aren&apos;t available right now, so orders can&apos;t be placed. Please try again later.
                 </p>
               )}
-              <ReviewRow
-                label="Deliver"
-                value={`${method.name} to ${values.address}, ${values.city}`}
-                onEdit={() => setStep(1)}
-              />
+              {isPickup ? (
+                <ReviewRow label="Pickup" value="Collect from our store · Free" onEdit={() => setStep(0)} />
+              ) : (
+                <ReviewRow
+                  label="Deliver"
+                  value={`${method.name} to ${values.address}, ${values.city}`}
+                  onEdit={() => setStep(1)}
+                />
+              )}
             </>
           )}
 
@@ -257,7 +327,7 @@ function CheckoutBody({ settings }: { settings: StoreSettings }) {
   );
 }
 
-function Stepper({ step, onStep }: { step: number; onStep: (s: number) => void }) {
+function Stepper({ steps: STEPS, step, onStep }: { steps: StepName[]; step: number; onStep: (s: number) => void }) {
   return (
     <ol className="flex items-center gap-2 text-sm">
       {STEPS.map((label, i) => (
@@ -285,6 +355,87 @@ function Stepper({ step, onStep }: { step: number; onStep: (s: number) => void }
         </li>
       ))}
     </ol>
+  );
+}
+
+/** One of the two "delivery or pickup" choices, as a selectable card. */
+function FulfillmentOption({
+  value,
+  checked,
+  onSelect,
+  icon,
+  title,
+  description,
+  badge,
+}: {
+  value: FulfillmentType;
+  checked: boolean;
+  onSelect: (value: FulfillmentType) => void;
+  icon: React.ReactNode;
+  title: string;
+  description: string;
+  badge?: string;
+}) {
+  return (
+    <label className="flex cursor-pointer gap-3 rounded-xl border border-font-light px-4 py-3 transition has-checked:border-primary has-checked:bg-font-light/20">
+      <input
+        type="radio"
+        name="fulfillment"
+        value={value}
+        checked={checked}
+        onChange={() => onSelect(value)}
+        className="mt-0.5 size-4 shrink-0 accent-primary"
+      />
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-2 text-sm font-medium">
+          {icon}
+          {title}
+          {badge && (
+            <span className="ml-auto rounded-full bg-secondary/10 px-2 py-0.5 text-[11px] font-medium text-secondary">{badge}</span>
+          )}
+        </span>
+        <span className="mt-1 block text-xs text-font-light-muted">{description}</span>
+      </span>
+    </label>
+  );
+}
+
+/** Where to collect a pickup order and how to reach the shop (set in Admin → Settings). */
+function PickupDetails({ pickup, className }: { pickup: PickupLocation; className?: string }) {
+  const rows = [
+    { icon: MapPin, label: "Address", value: pickup.address },
+    { icon: Phone, label: "Phone", value: pickup.phone, href: `tel:${pickup.phone.replace(/[^\d+]/g, "")}` },
+    ...(pickup.email ? [{ icon: Mail, label: "Email", value: pickup.email, href: `mailto:${pickup.email}` }] : []),
+    ...(pickup.hours ? [{ icon: Clock, label: "Opening hours", value: pickup.hours }] : []),
+  ];
+
+  return (
+    <section className={cn("rounded-xl border border-font-light p-4 text-sm", className)}>
+      <h4 className="flex items-center gap-2 font-medium">
+        <Store className="size-4" /> Collecting your order
+      </h4>
+      <p className="mt-1 text-xs text-font-light-muted">
+        Your order will be ready once we&apos;ve confirmed your payment. Bring your order number, and reach out to us
+        if you have any questions before you come.
+      </p>
+      <dl className="mt-3 space-y-2">
+        {rows.map(({ icon: Icon, label, value, href }) => (
+          <div key={label} className="flex items-start gap-2.5">
+            <Icon className="mt-0.5 size-4 shrink-0 text-font-light-muted" aria-hidden />
+            <dt className="sr-only">{label}</dt>
+            <dd className="min-w-0 break-words">
+              {href ? (
+                <a href={href} className="text-secondary hover:underline">
+                  {value}
+                </a>
+              ) : (
+                value
+              )}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }
 

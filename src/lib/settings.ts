@@ -3,13 +3,14 @@ import { cacheLife, cacheTag } from "next/cache";
 import { DEFAULT_DELIVERY_OPTIONS, DEFAULT_FREE_SHIPPING_THRESHOLD, MAX_DELIVERY_DAYS, SHIPPING_METHOD_IDS, SHIPPING_METHOD_NAMES } from "./constants";
 import { formatDeliveryEta } from "./utils";
 import { connectDB } from "./mongodb";
-import type { BankDetails, DeliveryOption, StoreSettings as StoreSettingsType } from "./types";
+import type { BankDetails, DeliveryOption, PickupLocation, StoreSettings as StoreSettingsType } from "./types";
 import StoreSettings from "@/models/StoreSettings";
 
 type DBStoreSettings = {
   delivery?: Partial<Record<DeliveryOption["id"], { price: number; minDays?: number; maxDays?: number; eta?: string }>>;
   bank?: BankDetails | null;
   freeShippingThreshold?: number | null;
+  pickup?: PickupLocation | null;
 };
 
 /** "4–6 business days" → {4, 6}; "2 days" → {2, 2}; "same day" → {0, 0}. */
@@ -69,5 +70,14 @@ export async function getStoreSettings(): Promise<StoreSettingsType> {
   const freeShippingThreshold =
     doc?.freeShippingThreshold === undefined ? DEFAULT_FREE_SHIPPING_THRESHOLD : doc.freeShippingThreshold;
 
-  return { delivery, freeShippingThreshold, bank };
+  const pickup: PickupLocation | null = doc?.pickup?.address
+    ? {
+        address: doc.pickup.address,
+        phone: doc.pickup.phone,
+        ...(doc.pickup.email && { email: doc.pickup.email }),
+        ...(doc.pickup.hours && { hours: doc.pickup.hours }),
+      }
+    : null;
+
+  return { delivery, freeShippingThreshold, bank, pickup };
 }

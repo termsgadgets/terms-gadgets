@@ -3,7 +3,7 @@
 import { sendError, type ActionError } from "@/lib/actions";
 import { getAppUrl } from "@/lib/app-url";
 import { verifyUser } from "@/lib/auth";
-import { ORDER_STATUS_FLOW } from "@/lib/constants";
+import { ORDER_STATUS_FLOW, PICKUP_METHOD_NAME } from "@/lib/constants";
 import { customerPrice, isFreeDelivery } from "@/lib/utils";
 import { getStoreSettings } from "@/lib/settings";
 import { notifyLowStock, notifyNewOrder } from "@/lib/notifications";
@@ -107,13 +107,34 @@ export async function placeOrderAction(
     }
 
     // Prices, timelines and the transfer account are set by the admin (Admin → Settings).
-    const { delivery, bank, freeShippingThreshold } = await getStoreSettings();
+    const { delivery, bank, freeShippingThreshold, pickup } = await getStoreSettings();
     if (!bank) {
       return sendError("Payment details aren't available yet, so orders can't be placed right now. Please try again later.");
     }
-    const method = delivery.find((m) => m.id === input.shippingMethod) ?? delivery[0];
+    if (input.fulfillment === "pickup" && !pickup) {
+      return sendError("Store pickup isn't available right now. Please choose delivery instead.", "fulfillment");
+    }
+
     const subtotal = roundMoney(items.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0));
-    const shippingFee = isFreeDelivery(method.id, subtotal, freeShippingThreshold) ? 0 : method.price;
+    // Pickup is always free; delivery uses the admin's price for the chosen method.
+    const fulfillment =
+      input.fulfillment === "pickup"
+        ? {
+            fulfillment: "pickup" as const,
+            shippingAddress: { name: input.contact.name, phone: input.contact.phone, address: "", city: "", region: "" },
+            shippingMethod: { id: "pickup" as const, name: PICKUP_METHOD_NAME, price: 0 },
+            pickupLocation: pickup!,
+          }
+        : (() => {
+            const method = delivery.find((m) => m.id === input.shippingMethod) ?? delivery[0];
+            const fee = isFreeDelivery(method.id, subtotal, freeShippingThreshold) ? 0 : method.price;
+            return {
+              fulfillment: "delivery" as const,
+              shippingAddress: input.shippingAddress,
+              shippingMethod: { id: method.id, name: method.name, price: fee },
+            };
+          })();
+    const shippingFee = fulfillment.shippingMethod.price;
     // VAT is already in the item prices, so the total is just items + delivery.
     const tax = roundMoney(includedVat);
     const total = roundMoney(subtotal + shippingFee);
@@ -123,8 +144,7 @@ export async function placeOrderAction(
       user: session.userId,
       email: input.email,
       items,
-      shippingAddress: input.shippingAddress,
-      shippingMethod: { id: method.id, name: method.name, price: shippingFee },
+      ...fulfillment,
       subtotal,
       shippingFee,
       tax,
