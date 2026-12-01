@@ -13,8 +13,10 @@ import {
   tableFeatures,
   useTable,
 } from "@tanstack/react-table";
-import { ChevronDown, Loader2 } from "lucide-react";
+import { buildQuery } from "@/lib/url-params";
+import { ChevronDown, Loader2, Search } from "lucide-react";
 import Image from "next/image";
+import { usePathname, useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { DataTable, EmptyState, StatusPill, StatusTabs, TablePagination, useUrlPagination } from "./data-table";
 
@@ -245,10 +247,15 @@ type Props = {
   page: number;
   pageSize: number;
   status?: OrderStatus;
+  /** Order ID search (full or partial). */
+  query?: string;
 };
 
-export default function AdminOrdersPage({ data, page, pageSize, status }: Props) {
-  const params = { status, page: page > 1 ? String(page) : undefined };
+export default function AdminOrdersPage({ data, page, pageSize, status, query }: Props) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const [searching, startSearch] = useTransition();
+  const params = { status, q: query, page: page > 1 ? String(page) : undefined };
   const { pagination, onPaginationChange, navigating } = useUrlPagination({ page, pageSize, params });
 
   const table = useTable({
@@ -271,8 +278,33 @@ export default function AdminOrdersPage({ data, page, pageSize, status }: Props)
 
   return (
     <div className="mt-6">
-      <div className="mb-4">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <StatusTabs tabs={STATUS_TABS} active={status} counts={data.counts} params={params} />
+        <form
+          role="search"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const q = String(new FormData(e.currentTarget).get("q") ?? "").trim();
+            startSearch(() => router.push(`${pathname}${buildQuery(params, { q: q || undefined, page: undefined })}`));
+          }}
+          className="relative w-full sm:w-72"
+        >
+          <Search size={16} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-stone-400" />
+          <input
+            key={query ?? ""}
+            name="q"
+            type="search"
+            defaultValue={query}
+            placeholder="Search by order ID, e.g. TG-261201-4F2A9C"
+            aria-label="Search orders by order ID"
+            autoComplete="off"
+            spellCheck={false}
+            className={cn(
+              "h-9 w-full rounded-full border border-stone-200 bg-background pr-3 pl-9 text-sm shadow-sm outline-secondary placeholder:text-stone-400",
+              searching && "opacity-60",
+            )}
+          />
+        </form>
       </div>
 
       <DataTable
@@ -283,6 +315,11 @@ export default function AdminOrdersPage({ data, page, pageSize, status }: Props)
         empty={
           noOrdersYet ? (
             <EmptyState title="No customer orders yet" message="Once customers start placing orders, they will appear here." />
+          ) : query ? (
+            <EmptyState
+              title={`No orders matching "${query}"`}
+              message={status ? "Check the order ID, or search across all statuses." : "Check the order ID and try again. Part of it, like the last 6 characters, works too."}
+            />
           ) : (
             <EmptyState title="No orders with this status" message="Pick another status to see more orders." />
           )

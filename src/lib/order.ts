@@ -49,15 +49,29 @@ export function toOrder(order: DBOrder): Order {
 
 export type AdminOrdersPage = { rows: Order[]; total: number; counts: Partial<Record<OrderStatus, number>> };
 
-/** Admin order list: newest first, optionally filtered by status, page-numbered. */
+/**
+ * Normalises what an admin types as an order ID: "#tg-261201-4f2a9c " → "TG-261201-4F2A9C".
+ * Order numbers are upper-case letters, digits and dashes, so anything else is dropped
+ * (which also leaves nothing that needs escaping in the regex below).
+ */
+export function normalizeOrderQuery(query?: string) {
+  return (query ?? "").toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 40);
+}
+
+/**
+ * Admin order list: newest first, optionally filtered by status and by order ID
+ * (`query`: the full ID or any part of it, e.g. the last 6 characters), page-numbered.
+ */
 export async function getAdminOrders({
   page,
   pageSize,
   status,
+  query,
 }: {
   page: number;
   pageSize: number;
   status?: OrderStatus;
+  query?: string;
 }): Promise<AdminOrdersPage | null> {
   'use cache: private';
   cacheTag('orders');
@@ -66,7 +80,9 @@ export async function getAdminOrders({
   if (!session || session.role !== 'admin') return null;
 
   await connectDB();
-  const filter = status ? { status } : {};
+  const filter: Record<string, unknown> = status ? { status } : {};
+  const q = normalizeOrderQuery(query);
+  if (q) filter.orderNumber = { $regex: q };
 
   const [docs, total, grouped] = await Promise.all([
     OrderModel.find(filter)
