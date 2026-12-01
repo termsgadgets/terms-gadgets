@@ -5,7 +5,8 @@ import { createSessionToken, setSessionCookie, verifyUser } from "@/lib/auth";
 import { connectDB } from "@/lib/mongodb";
 import { DBUser } from "@/lib/types";
 import { toSafeUser } from "@/lib/user";
-import { loginSchema, parseBody, registerSchema } from "@/lib/validation";
+import { changePasswordSchema, loginSchema, parseBody, registerSchema } from "@/lib/validation";
+import PasswordResetToken from "@/models/PasswordResetToken";
 import User from "@/models/User";
 import { hash, verify } from "@node-rs/argon2";
 import { updateTag } from "next/cache";
@@ -142,5 +143,40 @@ export async function registerAction(prevState: unknown, formData: FormData) {
     }
     console.error('registerAction failed:', error);
     return sendError("An unexpected error occurred");
+  }
+}
+
+/**
+ * Change the signed-in user's password (used by the admin Settings page).
+ * Form fields: `current`, `password`, `confirm`.
+ */
+export async function changePasswordAction(prevState: unknown, formData: FormData) {
+  const session = await verifyUser(true);
+  if (!session) return sendError("Your session has expired. Please sign in again.");
+
+  const input = parseBody(changePasswordSchema, {
+    current: String(formData.get('current') ?? ''),
+    password: String(formData.get('password') ?? ''),
+    confirm: String(formData.get('confirm') ?? ''),
+  });
+  if ("error" in input) return input;
+
+  try {
+    await connectDB();
+
+    const user = await User.findById(session.userId).select('password isActive').lean<DBUser>();
+    if (!user || user.isActive === false) return sendError("Your session has expired. Please sign in again.");
+
+    const currentValid = await verify(user.password, input.current);
+    if (!currentValid) return sendError("Your current password is incorrect", "current");
+
+    await User.updateOne({ _id: user._id }, { $set: { password: await hash(input.password) } });
+    // Any outstanding "forgot password" link would otherwise still work.
+    await PasswordResetToken.deleteMany({ user: user._id });
+
+    return { success: true as const };
+  } catch (error) {
+    console.error('changePasswordAction failed:', error);
+    return sendError("Something went wrong. Please try again.");
   }
 }

@@ -279,3 +279,22 @@ export async function markTicketReadAction(ticketId: string): Promise<{ success:
     return sendError("Couldn't update the ticket.");
   }
 }
+
+/**
+ * Admin: the latest state of one ticket, read straight from the database (no
+ * cache), so an open conversation can show new customer messages as they arrive.
+ */
+export async function getAdminTicketAction(ticketId: string): Promise<SupportTicket | ActionError> {
+  if (!isValidObjectId(ticketId)) return sendError(NOT_FOUND);
+
+  try {
+    const admin = await requireAdmin();
+    if (!admin) return sendError(NO_ACCESS);
+
+    const doc = await SupportTicketModel.findById(ticketId).lean<DBSupportTicket>();
+    return doc ? toTicket(doc, "admin") : sendError(NOT_FOUND);
+  } catch (error) {
+    console.error("getAdminTicketAction failed:", error);
+    return sendError("Couldn't load the ticket.");
+  }
+}

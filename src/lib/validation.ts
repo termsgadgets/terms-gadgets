@@ -65,6 +65,18 @@ export const resetPasswordSchema = z
   })
   .refine((d) => d.password === d.confirm, { message: "Passwords don't match", path: ["confirm"] });
 
+export const changePasswordSchema = z
+  .object({
+    current: z.string({ error: "Enter your current password" }).min(1, "Enter your current password").max(128),
+    password: passwordSchema,
+    confirm: z.string(),
+  })
+  .refine((d) => d.password === d.confirm, { message: "Passwords don't match", path: ["confirm"] })
+  .refine((d) => d.password !== d.current, {
+    message: "Choose a password different from your current one",
+    path: ["password"],
+  });
+
 /* ────────────────────────────── Products ────────────────────────────── */
 
 export const productFiltersSchema = z

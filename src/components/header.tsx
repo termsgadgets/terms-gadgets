@@ -39,8 +39,8 @@ export function Header({ query, onQueryChange, freeShippingThreshold }: Props) {
       </div>
 
       <header className="sticky top-0 z-30 border-b border-font-light/70 bg-background/85 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-7xl items-center gap-4 px-4 sm:px-6 lg:gap-8 lg:px-8">
-          <a href="#top" className="font-title text-2xl tracking-tight">
+        <div className="mx-auto flex h-16 max-w-7xl items-center gap-3 px-4 sm:gap-4 sm:px-6 lg:gap-8 lg:px-8">
+          <a href="#top" className="shrink-0 font-title text-2xl tracking-tight">
             {/*Terms Gadgets*/}
             <img src="/logo.jpeg" alt="terms-gadgets logo" className="size-12 rounded-full" />
           </a>
@@ -52,15 +52,16 @@ export function Header({ query, onQueryChange, freeShippingThreshold }: Props) {
           </nav>
 
           {/* Search field: clicking anywhere on it opens the search modal. It shows the
-              query currently applied to the grid, which can be cleared from here. */}
-          <div role="search" className="relative ml-auto hidden max-w-sm flex-1 sm:block">
+              query currently applied to the grid, which can be cleared from here. On
+              mobile it fills the space between the logo and the account button. */}
+          <div role="search" className="relative min-w-0 flex-1 sm:ml-auto sm:max-w-sm">
             <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-font-muted" />
             <button
               type="button"
               onClick={() => open("search")}
               aria-label={query ? `Search products, current search: ${query}` : "Search products"}
               aria-haspopup="dialog"
-              className="w-full truncate rounded-full border border-font-light bg-background py-2 pr-16 pl-10 text-left text-sm outline-none transition hover:border-primary/40 focus-visible:border-primary"
+              className="w-full truncate rounded-full border border-font-light bg-background py-2 pr-10 pl-10 text-left sm:pr-16 text-sm outline-none transition hover:border-primary/40 focus-visible:border-primary"
             >
               {query ? <span className="text-font">{query}</span> : <span className="text-font-muted">Search products</span>}
             </button>
@@ -76,17 +77,14 @@ export function Header({ query, onQueryChange, freeShippingThreshold }: Props) {
             ) : (
               <kbd
                 aria-hidden
-                className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 rounded-md border border-font-light px-1.5 py-0.5 font-sans text-[11px] text-font-light-muted"
+                className="pointer-events-none absolute top-1/2 right-2.5 hidden -translate-y-1/2 rounded-md border sm:block border-font-light px-1.5 py-0.5 font-sans text-[11px] text-font-light-muted"
               >
                 ⌘K
               </kbd>
             )}
           </div>
 
-          <div className="ml-auto flex items-center gap-1 sm:ml-0">
-            <IconButton label="Search" className="sm:hidden" onClick={() => open("search")}>
-              <Search className="size-5" />
-            </IconButton>
+          <div className="flex shrink-0 items-center gap-1">
 
             {user && user.role === "admin" && (
               <Link

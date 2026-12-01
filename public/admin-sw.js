@@ -24,9 +24,10 @@ self.addEventListener("push", (event) => {
         renotify: Boolean(data.tag),
         data: { url },
       }),
-      // Let open admin tabs refresh their bell straight away.
+      // Let open admin tabs refresh straight away: the bell, and an open
+      // support conversation when the message is for it (matched by `url`).
       self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((tabs) => {
-        for (const tab of tabs) tab.postMessage({ type: "admin-notification" });
+        for (const tab of tabs) tab.postMessage({ type: "admin-notification", url });
       }),
     ]),
   );

@@ -1,41 +1,86 @@
 "use client";
 
-import { markTicketReadAction, replyAsAdminAction, setTicketStatusAction } from "@/app/actions/support";
+import { getAdminTicketAction, markTicketReadAction, replyAsAdminAction, setTicketStatusAction } from "@/app/actions/support";
 import { isActionError } from "@/lib/actions";
 import { SUPPORT_LIMITS, SUPPORT_TOPICS } from "@/lib/constants";
 import type { SupportTicket } from "@/lib/types";
 import { cn, timeAgo } from "@/lib/utils";
 import { CheckCircle2, Loader2 } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { StatusPill } from "./data-table";
 import { ADMIN_TICKET_STATUS_LABELS } from "./admin-support-page";
 
-/** How often the open conversation checks for new customer messages. */
-const REFRESH_MS = 30_000;
+/** How often an open, visible conversation checks for new customer messages. */
+const POLL_MS = 5_000;
+
+/** Cheap fingerprint of what's shown, so identical poll results don't re-render. */
+const versionOf = (t: SupportTicket) => `${t.status}|${t.unread}|${t.messages.length}|${t.messages.at(-1)?.id ?? ""}`;
 
 const dateTime = new Intl.DateTimeFormat("en-NG", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
 const topicLabel = (id: string) => SUPPORT_TOPICS.find((t) => t.id === id)?.label ?? "Other";
 
-export default function AdminTicketPage({ ticket }: { ticket: SupportTicket }) {
-  const router = useRouter();
+export default function AdminTicketPage({ ticket: initialTicket }: { ticket: SupportTicket }) {
+  // The page keeps its own copy and updates it live (see `load` below).
+  const [ticket, setTicket] = useState(initialTicket);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const endRef = useRef<HTMLDivElement>(null);
 
-  // Opening the ticket clears its unread marker; then keep it fresh while it's open.
-  useEffect(() => {
-    if (ticket.unread) markTicketReadAction(ticket.id).catch(() => {});
-  }, [ticket.id, ticket.unread]);
+  const ticketId = initialTicket.id;
+  // One request at a time; a call made meanwhile runs once the current one ends.
+  const inFlight = useRef<Promise<void> | null>(null);
+  const again = useRef(false);
 
+  /** Fetches the latest conversation straight from the database. */
+  const load = useCallback((): Promise<void> => {
+    if (inFlight.current) {
+      again.current = true;
+      return inFlight.current;
+    }
+    const run = (async () => {
+      do {
+        again.current = false;
+        try {
+          const latest = await getAdminTicketAction(ticketId);
+          if (!isActionError(latest)) setTicket((current) => (versionOf(current) === versionOf(latest) ? current : latest));
+        } catch {
+          // Offline or a blip: the next check tries again.
+        }
+      } while (again.current);
+      inFlight.current = null;
+    })();
+    inFlight.current = run;
+    return run;
+  }, [ticketId]);
+
+  // Live updates: poll while the tab is visible, check at once when it becomes
+  // visible again, and right away when a push notification for this ticket arrives.
   useEffect(() => {
-    const tick = () => document.visibilityState === "visible" && router.refresh();
-    const interval = setInterval(tick, REFRESH_MS);
-    return () => clearInterval(interval);
-  }, [router]);
+    const tick = () => document.visibilityState === "visible" && load();
+    const interval = setInterval(tick, POLL_MS);
+    document.addEventListener("visibilitychange", tick);
+    window.addEventListener("focus", tick);
+
+    const onPush = (e: MessageEvent) => {
+      if (e.data?.type === "admin-notification" && e.data.url === `/admin/support/${ticketId}`) load();
+    };
+    navigator.serviceWorker?.addEventListener("message", onPush);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", tick);
+      window.removeEventListener("focus", tick);
+      navigator.serviceWorker?.removeEventListener("message", onPush);
+    };
+  }, [load, ticketId]);
+
+  // Messages that arrive while the admin is looking at the ticket count as read.
+  useEffect(() => {
+    if (ticket.unread && document.visibilityState === "visible") markTicketReadAction(ticket.id).catch(() => {});
+  }, [ticket.id, ticket.unread, ticket.messages.length]);
 
   const count = ticket.messages.length;
   useEffect(() => {
@@ -53,6 +98,7 @@ export default function AdminTicketPage({ ticket }: { ticket: SupportTicket }) {
           return;
         }
         setDraft("");
+        await load();
         setSent(close ? "Reply sent and ticket closed. The customer has been emailed." : "Reply sent. The customer has been emailed.");
       } catch {
         setError("The reply couldn't be sent. Please check your connection and try again.");
@@ -67,6 +113,7 @@ export default function AdminTicketPage({ ticket }: { ticket: SupportTicket }) {
       try {
         const result = await setTicketStatusAction(ticket.id, status);
         if (isActionError(result)) setError(result.error);
+        else await load();
       } catch {
         setError("The ticket couldn't be updated. Please try again.");
       }

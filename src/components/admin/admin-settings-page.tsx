@@ -1,15 +1,17 @@
 "use client";
 
+import { changePasswordAction } from "@/app/actions/auth";
 import { updateStoreSettingsAction } from "@/app/actions/settings";
 import { isActionError } from "@/lib/actions";
 import { MAX_DELIVERY_DAYS } from "@/lib/constants";
 import type { DeliveryOption, StoreSettings } from "@/lib/types";
 import { CURRENCY_SYMBOL, formatDeliveryEta } from "@/lib/utils";
-import { CheckCircle2, Landmark, Loader2, Truck } from "lucide-react";
-import { startTransition, useActionState, useState, type FormEvent, type ReactNode } from "react";
+import { CheckCircle2, KeyRound, Landmark, Loader2, Truck } from "lucide-react";
+import { startTransition, useActionState, useRef, useState, type FormEvent, type ReactNode } from "react";
 import TextField from "../ui/text-field";
 
 type Result = Awaited<ReturnType<typeof updateStoreSettingsAction>> | null;
+type PasswordResult = Awaited<ReturnType<typeof changePasswordAction>> | null;
 
 const DESCRIPTIONS: Record<string, string> = {
   standard: "The everyday option. Free above the amount set below, if any.",
@@ -150,7 +152,98 @@ export default function AdminSettingsPage({ settings }: { settings: StoreSetting
           />
         </Section>
       </form>
+
+      <ChangePasswordForm />
     </div>
+  );
+}
+
+/** Separate form: it saves on its own, not with the store settings. */
+function ChangePasswordForm() {
+  const formRef = useRef<HTMLFormElement>(null);
+  const [state, dispatch, pending] = useActionState<PasswordResult, FormData>(async (prev, formData) => {
+    try {
+      const result = await changePasswordAction(prev, formData);
+      // Clear the fields once the new password is saved.
+      if (!isActionError(result)) formRef.current?.reset();
+      return result;
+    } catch {
+      return { error: "Your password couldn't be changed. Please check your connection and try again." };
+    }
+  }, null);
+
+  const error = state && isActionError(state) ? state : null;
+  const saved = state && !isActionError(state);
+  const fieldError = (path: string) => (error?.path === path ? error.error : undefined);
+
+  function handleSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const formData = new FormData(e.currentTarget);
+    startTransition(() => dispatch(formData));
+  }
+
+  return (
+    <form ref={formRef} onSubmit={handleSubmit} noValidate>
+      <Section
+        icon={<KeyRound className="size-5" />}
+        title="Change password"
+        description="The password you use to sign in to the admin. You'll stay signed in on this device."
+      >
+        {saved && (
+          <p
+            role="status"
+            className="-mt-1 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
+          >
+            <CheckCircle2 className="size-5 shrink-0 text-emerald-600" />
+            Password changed. Use the new one next time you sign in.
+          </p>
+        )}
+        {error && !error.path && (
+          <p role="alert" className="-mt-1 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            {error.error}
+          </p>
+        )}
+        <div className="sm:max-w-[calc(50%-0.5rem)]">
+          <TextField
+            label="Current password"
+            type="password"
+            id="current"
+            name="current"
+            error={fieldError("current")}
+            extraProps={{ autoComplete: "current-password", maxLength: 128 }}
+          />
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <TextField
+            label="New password"
+            type="password"
+            id="password"
+            name="password"
+            hint="At least 8 characters."
+            error={fieldError("password")}
+            extraProps={{ autoComplete: "new-password", maxLength: 128 }}
+          />
+          <TextField
+            label="Confirm new password"
+            type="password"
+            id="confirm"
+            name="confirm"
+            error={fieldError("confirm")}
+            extraProps={{ autoComplete: "new-password", maxLength: 128 }}
+          />
+        </div>
+        <div>
+          <button
+            type="submit"
+            disabled={pending}
+            className="flex items-center gap-2 rounded-full bg-primary px-5 py-2 text-[13px] font-medium text-font-light shadow-lg transition hover:bg-primary/85 disabled:opacity-60"
+          >
+            {pending && <Loader2 className="size-4 animate-spin" />}
+            {pending ? "Updating…" : "Update password"}
+          </button>
+        </div>
+      </Section>
+    </form>
   );
 }
 

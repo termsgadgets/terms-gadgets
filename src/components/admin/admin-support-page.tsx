@@ -6,6 +6,8 @@ import type { SupportTicketStatus, SupportTicketSummary } from "@/lib/types";
 import { cn, timeAgo } from "@/lib/utils";
 import { createColumnHelper, rowPaginationFeature, tableFeatures, useTable } from "@tanstack/react-table";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect } from "react";
 import { DataTable, EmptyState, StatusPill, StatusTabs, TablePagination, useUrlPagination } from "./data-table";
 
 /** Admin wording: what each status means for the team. */
@@ -98,6 +100,7 @@ type Props = {
 export default function AdminSupportPage({ data, page, pageSize, status }: Props) {
   const params = { status, page: page > 1 ? String(page) : undefined };
   const { pagination, onPaginationChange, navigating } = useUrlPagination({ page, pageSize, params });
+  useLiveTicketList();
 
   const table = useTable({
     features,
@@ -156,4 +159,26 @@ export default function AdminSupportPage({ data, page, pageSize, status }: Props
       />
     </div>
   );
+}
+
+/** Keeps the list current: refreshes when a support push arrives, and every so often while visible. */
+function useLiveTicketList() {
+  const router = useRouter();
+
+  useEffect(() => {
+    const refresh = () => document.visibilityState === "visible" && router.refresh();
+    const interval = setInterval(refresh, 15_000);
+    document.addEventListener("visibilitychange", refresh);
+
+    const onPush = (e: MessageEvent) => {
+      if (e.data?.type === "admin-notification" && String(e.data.url ?? "").startsWith("/admin/support")) router.refresh();
+    };
+    navigator.serviceWorker?.addEventListener("message", onPush);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", refresh);
+      navigator.serviceWorker?.removeEventListener("message", onPush);
+    };
+  }, [router]);
 }
