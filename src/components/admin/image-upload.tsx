@@ -131,3 +131,75 @@ export default function ImageUpload({ value, onChange, folder, onUploadingChange
     </div>
   );
 }
+
+/**
+ * Empty tile that accepts several images at once (file picker multi-select or
+ * drag and drop). It only hands the chosen files over; the parent uploads them
+ * with `uploadImage()`, which works with both Cloudinary and R2.
+ */
+export function ImageDropTile({
+  onFiles,
+  label = "Add photos",
+  hint,
+  disabled,
+  className,
+}: {
+  onFiles: (files: File[]) => void;
+  label?: string;
+  hint?: string;
+  disabled?: boolean;
+  className?: string;
+}) {
+  const inputId = useId();
+  const [dragging, setDragging] = useState(false);
+
+  function pick(list: FileList | null | undefined) {
+    const files = Array.from(list ?? []);
+    if (files.length && !disabled) onFiles(files);
+  }
+
+  return (
+    <div
+      onDragOver={(e) => {
+        e.preventDefault();
+        if (!disabled) setDragging(true);
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragging(false);
+        pick(e.dataTransfer.files);
+      }}
+      className={cn(
+        "relative aspect-square w-full overflow-hidden rounded-xl border border-dashed border-stone-300 bg-stone-50 transition",
+        dragging && "border-solid border-secondary ring-2 ring-secondary/30",
+        disabled && "opacity-60",
+        className,
+      )}
+    >
+      <label
+        htmlFor={inputId}
+        className={cn(
+          "absolute inset-0 flex flex-col items-center justify-center gap-1 p-2 text-center text-[11px] font-medium text-stone-500",
+          disabled ? "cursor-not-allowed" : "cursor-pointer hover:text-font",
+        )}
+      >
+        <GalleryAdd size={22} />
+        {label}
+        {hint && <span className="text-[10px] font-normal text-stone-400">{hint}</span>}
+      </label>
+      <input
+        id={inputId}
+        type="file"
+        accept={ACCEPT}
+        multiple
+        disabled={disabled}
+        onChange={(e) => {
+          pick(e.target.files);
+          e.target.value = "";
+        }}
+        className="sr-only"
+      />
+    </div>
+  );
+}

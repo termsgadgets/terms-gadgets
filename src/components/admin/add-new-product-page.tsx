@@ -16,13 +16,18 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { startTransition, useActionState, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import Dropdown from "../ui/dropdown";
-import ImageUpload from "./image-upload";
+import ImageUpload, { ImageDropTile } from "./image-upload";
+import { uploadImage, validateImageFile } from "@/lib/upload-image";
 import TextField from "../ui/text-field";
 import Textarea from "../ui/text-area";
 
 const FORM_ID = "add-product";
 const MAX_OPTIONS = 10;
 const MAX_GALLERY_IMAGES = 12;
+/** Gallery photos uploaded at the same time when several are picked. */
+const UPLOAD_CONCURRENCY = 3;
+
+type GalleryImage = { key: number; url: string; preview?: string };
 
 const categoryOptions = PRODUCT_CATEGORIES.map((c) => ({ label: c.name, value: c.id }));
 
@@ -267,10 +272,12 @@ function ProductForm({
   const [status, setStatus] = useState<ProductStatus>(product?.status ?? "draft");
   const [options, setOptions] = useState<OptionRow[]>(initialRows);
   // Gallery photos, keyed so tiles keep their identity when one is removed or made the cover.
+  // While a photo uploads, `url` is "" and `preview` holds a local blob URL.
   const nextImageKey = useRef(product?.images.length ?? 0);
-  const [images, setImages] = useState<{ key: number; url: string }[]>(
+  const [images, setImages] = useState<GalleryImage[]>(
     () => product?.images.map((url, key) => ({ key, url })) ?? [],
   );
+  const [galleryErrors, setGalleryErrors] = useState<string[]>([]);
   // Number of images still uploading; saving waits for them.
   const [uploading, setUploading] = useState(0);
   const busy = pending || uploading > 0;
@@ -300,11 +307,53 @@ function ProductForm({
     onSubmit(new FormData(e.currentTarget, submitter));
   }
 
-  const imagesJson = JSON.stringify(images.map((i) => i.url));
+  const imagesJson = JSON.stringify(images.filter((i) => i.url).map((i) => i.url));
   const trackUpload = (active: boolean) => setUploading((n) => n + (active ? 1 : -1));
 
+  /** Adds several photos at once: previews appear immediately, uploads run a few at a time. */
+  function addGalleryFiles(files: File[]) {
+    const errors: string[] = [];
+    const room = MAX_GALLERY_IMAGES - images.length;
+    if (files.length > room) {
+      errors.push(`Only ${MAX_GALLERY_IMAGES} photos are allowed, so ${files.length - room} ${files.length - room === 1 ? "was" : "were"} skipped.`);
+    }
+
+    const queued: { key: number; file: File }[] = [];
+    for (const file of files.slice(0, Math.max(room, 0))) {
+      const invalid = validateImageFile(file);
+      if (invalid) errors.push(`${file.name}: ${invalid}`);
+      else queued.push({ key: nextImageKey.current++, file });
+    }
+    setGalleryErrors(errors);
+    if (!queued.length) return;
+
+    const previews = new Map(queued.map(({ key, file }) => [key, URL.createObjectURL(file)]));
+    setImages((list) => [...list, ...queued.map(({ key }) => ({ key, url: "", preview: previews.get(key) }))]);
+    setUploading((n) => n + queued.length);
+
+    const uploadOne = async ({ key, file }: { key: number; file: File }) => {
+      try {
+        const url = await uploadImage(file, "products");
+        setImages((list) => list.map((i) => (i.key === key ? { key, url } : i)));
+      } catch (e) {
+        setImages((list) => list.filter((i) => i.key !== key));
+        setGalleryErrors((list) => [...list, `${file.name}: ${e instanceof Error ? e.message : "The upload failed."}`]);
+      } finally {
+        URL.revokeObjectURL(previews.get(key)!);
+        setUploading((n) => n - 1);
+      }
+    };
+
+    // A small pool keeps big batches from flooding the connection.
+    const queue = [...queued];
+    const worker = async () => {
+      for (let next = queue.shift(); next; next = queue.shift()) await uploadOne(next);
+    };
+    for (let i = 0; i < Math.min(UPLOAD_CONCURRENCY, queued.length); i++) void worker();
+  }
+
   // Same order the store uses: cover image, else the first option's photo.
-  const previewImage = images[0]?.url ?? options.find((o) => o.mediaUrl)?.mediaUrl;
+  const previewImage = images.find((i) => i.url)?.url ?? options.find((o) => o.mediaUrl)?.mediaUrl;
   const previewPrice = Number(price.replace(/,/g, ""));
 
   return (
@@ -377,28 +426,43 @@ function ProductForm({
             {fieldError("images") && (
               <p className="-mt-1 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">{fieldError("images")}</p>
             )}
+            {galleryErrors.length > 0 && (
+              <ul className="-mt-1 flex flex-col gap-0.5 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">
+                {galleryErrors.map((message, i) => (
+                  <li key={i}>{message}</li>
+                ))}
+              </ul>
+            )}
 
             <ul className="grid grid-cols-3 gap-3 sm:grid-cols-4 xl:grid-cols-6">
               {images.map((image, index) => (
                 <li key={image.key} className="flex flex-col gap-1">
                   <div className="relative">
-                    <ImageUpload
-                      folder="products"
-                      value={image.url}
-                      onChange={(url) =>
-                        setImages((list) =>
-                          url ? list.map((i) => (i.key === image.key ? { ...i, url } : i)) : list.filter((i) => i.key !== image.key),
-                        )
-                      }
-                      onUploadingChange={trackUpload}
-                    />
+                    {image.url ? (
+                      <ImageUpload
+                        folder="products"
+                        value={image.url}
+                        onChange={(url) =>
+                          setImages((list) =>
+                            url ? list.map((i) => (i.key === image.key ? { ...i, url } : i)) : list.filter((i) => i.key !== image.key),
+                          )
+                        }
+                        onUploadingChange={trackUpload}
+                      />
+                    ) : (
+                      <div className="relative aspect-square w-full overflow-hidden rounded-xl border border-stone-200 bg-stone-50">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={image.preview} alt="" className="size-full object-cover opacity-50" />
+                        <Loader2 className="absolute inset-0 m-auto size-5 animate-spin text-font" aria-label="Uploading" />
+                      </div>
+                    )}
                     {index === 0 && (
                       <span className="pointer-events-none absolute bottom-1.5 left-1.5 rounded-full bg-primary px-2 py-0.5 text-[10px] font-medium text-font-light">
                         Cover
                       </span>
                     )}
                   </div>
-                  {index > 0 && (
+                  {index > 0 && image.url && (
                     <button
                       type="button"
                       onClick={() => setImages((list) => [image, ...list.filter((i) => i.key !== image.key)])}
@@ -413,14 +477,10 @@ function ProductForm({
               {images.length < MAX_GALLERY_IMAGES && (
                 // Always-empty tile: each upload adds a new image to the end of the list.
                 <li key="new">
-                  <ImageUpload
-                    folder="products"
-                    value=""
-                    label={images.length === 0 ? "Add cover" : "Add photo"}
-                    onChange={(url) => {
-                      if (url) setImages((list) => [...list, { key: nextImageKey.current++, url }].slice(0, MAX_GALLERY_IMAGES));
-                    }}
-                    onUploadingChange={trackUpload}
+                  <ImageDropTile
+                    onFiles={addGalleryFiles}
+                    label={images.length === 0 ? "Add photos" : "Add more"}
+                    hint={`Select several · ${MAX_GALLERY_IMAGES - images.length} left`}
                   />
                 </li>
               )}

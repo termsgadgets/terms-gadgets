@@ -7,9 +7,9 @@ const CONTACT = "Contact support";
 export function Footer() {
   const { open } = useUI();
   const columns = [
-    { title: "Shop", links: ["New arrivals", "Best sellers", "Gift cards", "Sale"] },
-    { title: "Help", links: ["Shipping", "Returns", "Size guide", CONTACT] },
-    { title: "Company", links: ["Our story", "Sustainability", "Journal", "Careers"] },
+    { title: "Shop", links: ["New arrivals", "Best sellers", "Sale"] },
+    { title: "Help", links: ["Shipping", "Returns", CONTACT] },
+    { title: "Company", links: ["Our story", "Journal"] },
   ];
 
   return (
