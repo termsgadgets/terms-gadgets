@@ -3,8 +3,8 @@
 import { sendError, type ActionError } from "@/lib/actions";
 import { getAppUrl } from "@/lib/app-url";
 import { verifyUser } from "@/lib/auth";
-import { ORDER_STATUS_FLOW, TAX_RATE } from "@/lib/constants";
-import { isFreeDelivery } from "@/lib/utils";
+import { ORDER_STATUS_FLOW } from "@/lib/constants";
+import { customerPrice, isFreeDelivery } from "@/lib/utils";
 import { getStoreSettings } from "@/lib/settings";
 import { notifyLowStock, notifyNewOrder } from "@/lib/notifications";
 import { getAdminNotificationEmail, sendEmail } from "@/lib/email";
@@ -31,9 +31,11 @@ function generateOrderNumber() {
 /**
  * Checkout (replaces `api.placeOrder`).
  *
- * The client sends only product/variant ids and quantities. Prices, shipping
- * and tax are recomputed here from the database, so a tampered cart can't
- * change what is charged.
+ * The client sends only product/variant ids and quantities. Prices and
+ * shipping are recomputed here from the database, so a tampered cart can't
+ * change what is charged. Items are charged at the storefront price (admin
+ * price + half the VAT, see `customerPrice`); no VAT is added on top. The
+ * included half-VAT is stored in `tax` for the books but not shown anywhere.
  *
  * Payment is by bank transfer to the account set in Admin → Settings (orders
  * are refused until one is set). The order is created as `pending` / `unpaid`;
@@ -60,6 +62,8 @@ export async function placeOrderAction(
 
     const items: (Omit<OrderItem, "productId" | "variantId"> & { product: string; variant?: string })[] = [];
     const requestedPerProduct = new Map<string, number>();
+    // Half-VAT included in the customer prices (recorded on the order, never added on top).
+    let includedVat = 0;
 
     for (const line of input.items) {
       const product = byId.get(line.productId);
@@ -74,13 +78,18 @@ export async function placeOrderAction(
 
       requestedPerProduct.set(line.productId, (requestedPerProduct.get(line.productId) ?? 0) + line.quantity);
 
+      // The same price the storefront shows: the admin's price plus half the VAT.
+      const basePrice = variant?.price ?? product.price;
+      const unitPrice = customerPrice(basePrice);
+      includedVat += (unitPrice - basePrice) * line.quantity;
+
       items.push({
         product: line.productId,
         variant: variant?._id.toString(),
         title: product.title,
         variantLabel: variant?.label,
         mediaUrl: variant?.mediaUrl ?? product.images?.[0] ?? product.variants[0]?.mediaUrl,
-        unitPrice: variant?.price ?? product.price,
+        unitPrice,
         quantity: line.quantity,
       });
     }
@@ -105,8 +114,9 @@ export async function placeOrderAction(
     const method = delivery.find((m) => m.id === input.shippingMethod) ?? delivery[0];
     const subtotal = roundMoney(items.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0));
     const shippingFee = isFreeDelivery(method.id, subtotal, freeShippingThreshold) ? 0 : method.price;
-    const tax = roundMoney(subtotal * TAX_RATE);
-    const total = roundMoney(subtotal + shippingFee + tax);
+    // VAT is already in the item prices, so the total is just items + delivery.
+    const tax = roundMoney(includedVat);
+    const total = roundMoney(subtotal + shippingFee);
 
     const order = await Order.create({
       orderNumber: generateOrderNumber(),

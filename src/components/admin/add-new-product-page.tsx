@@ -9,7 +9,7 @@ import {
 import { isActionError } from "@/lib/actions";
 import { PRODUCT_CATEGORIES } from "@/lib/constants";
 import type { Collection, Product, ProductStatus } from "@/lib/types";
-import { cn, CURRENCY_SYMBOL, formatPrice } from "@/lib/utils";
+import { cn, CURRENCY_SYMBOL, customerPrice, formatPrice } from "@/lib/utils";
 import { AddCircle, Gallery, Trash } from "iconsax-reactjs";
 import { CheckCircle2, Loader2 } from "lucide-react";
 import Link from "next/link";
@@ -511,6 +511,11 @@ function ProductForm({
                 prefix={CURRENCY_SYMBOL}
                 value={price}
                 action={setPrice}
+                hint={
+                  previewPrice > 0
+                    ? `Shoppers see ${formatPrice(customerPrice(previewPrice))} (your price + half of the 7.5% VAT, rounded to the nearest ₦50).`
+                    : "Shoppers see this price + half of the 7.5% VAT, rounded to the nearest ₦50. Option prices work the same way."
+                }
                 error={fieldError("price")}
                 extraProps={{ inputMode: "decimal", autoComplete: "off" }}
               />
@@ -584,7 +589,8 @@ function ProductForm({
                   {title || "Product title"}
                 </p>
                 <p className={cn("text-sm font-semibold", !(previewPrice > 0) && "text-stone-400")}>
-                  {previewPrice > 0 ? formatPrice(previewPrice) : formatPrice(0)}
+                  {/* The storefront price (admin price + half VAT). */}
+                  {formatPrice(previewPrice > 0 ? customerPrice(previewPrice) : 0)}
                 </p>
               </div>
             </div>

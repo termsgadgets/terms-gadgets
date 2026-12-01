@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, ChevronLeft, Heart, MapPin, Package, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronLeft, Heart, LifeBuoy, MapPin, Package, Trash2 } from "lucide-react";
 import Image from "next/image";
 import { useEffect, useEffectEvent, useState, useTransition, type ReactNode } from "react";
 import {
@@ -15,20 +15,31 @@ import { isActionError, type ActionError } from "@/lib/actions";
 import { cart } from "@/lib/cart-store";
 import { ORDER_STATUS_LABELS } from "@/lib/constants";
 import type { Order, OrderStatus, Product, SavedAddress } from "@/lib/types";
-import { cn, formatPrice, PRODUCT_IMAGE_FALLBACK, productImage, productPrice } from "@/lib/utils";
+import { addedVat, cn, formatPrice, PRODUCT_IMAGE_FALLBACK, productImage, productPrice } from "@/lib/utils";
 import { wishlist } from "@/lib/wishlist-store";
 import { useUI } from "./providers";
+import { SupportPanel } from "./support-panel";
 import { Button, Field } from "./ui/form";
 
-export type AccountSection = "orders" | "addresses" | "wishlist";
+export type AccountSection = "orders" | "addresses" | "wishlist" | "support";
 
 export const ACCOUNT_SECTIONS: { id: AccountSection; label: string; icon: ReactNode }[] = [
   { id: "orders", label: "Orders", icon: <Package className="size-4" /> },
   { id: "addresses", label: "Addresses", icon: <MapPin className="size-4" /> },
   { id: "wishlist", label: "Wishlist", icon: <Heart className="size-4" /> },
+  { id: "support", label: "Support", icon: <LifeBuoy className="size-4" /> },
 ];
 
-export function AccountSectionView({ section, onBack }: { section: AccountSection; onBack: () => void }) {
+export function AccountSectionView({
+  section,
+  onBack,
+  ticketId,
+}: {
+  section: AccountSection;
+  onBack: () => void;
+  /** Support: open this conversation directly (link from a reply email). */
+  ticketId?: string;
+}) {
   return (
     <div>
       <button
@@ -38,7 +49,15 @@ export function AccountSectionView({ section, onBack }: { section: AccountSectio
       >
         <ChevronLeft className="size-4" /> Account
       </button>
-      {section === "orders" ? <OrdersPanel /> : section === "addresses" ? <AddressesPanel /> : <WishlistPanel />}
+      {section === "orders" ? (
+        <OrdersPanel />
+      ) : section === "addresses" ? (
+        <AddressesPanel />
+      ) : section === "wishlist" ? (
+        <WishlistPanel />
+      ) : (
+        <SupportPanel initialTicketId={ticketId} />
+      )}
     </div>
   );
 }
@@ -192,7 +211,8 @@ function OrderRow({ order }: { order: Order }) {
           <dl className="space-y-1 border-t border-font-light pt-3 text-xs text-font-light-muted">
             <Row label="Subtotal" value={formatPrice(order.subtotal)} />
             <Row label={`Delivery (${order.shippingMethod.name})`} value={order.shippingFee ? formatPrice(order.shippingFee) : "Free"} />
-            {order.tax > 0 && <Row label="VAT" value={formatPrice(order.tax)} />}
+            {/* Only older orders had VAT added on top; current prices already include it. */}
+            {addedVat(order) > 0 && <Row label="VAT" value={formatPrice(addedVat(order))} />}
             <Row label="Total" value={formatPrice(order.total)} strong />
           </dl>
 

@@ -1,6 +1,6 @@
 import "server-only";
 import type { BankDetails, Order, OrderStatus } from "../types";
-import { formatPrice } from "../utils";
+import { addedVat, formatPrice } from "../utils";
 import type { EmailMessage } from "./index";
 
 /**
@@ -73,7 +73,7 @@ function itemsTable(order: Order) {
     <tr><td colspan="3" style="border-top:1px solid #eee;padding-top:8px"></td></tr>
     ${total("Subtotal", formatPrice(order.subtotal))}
     ${total("Shipping", order.shippingFee === 0 ? "Free" : formatPrice(order.shippingFee))}
-    ${total("VAT", formatPrice(order.tax))}
+    ${addedVat(order) > 0 ? total("VAT", formatPrice(addedVat(order))) : ""}
     ${total("Total", formatPrice(order.total), true)}
   </table>`;
 }
@@ -89,7 +89,8 @@ const itemsText = (order: Order) =>
     ...order.items.map((i) => `- ${i.title}${i.variantLabel && i.variantLabel !== "Default" ? ` (${i.variantLabel})` : ""} × ${i.quantity}: ${formatPrice(i.unitPrice * i.quantity)}`),
     `Subtotal: ${formatPrice(order.subtotal)}`,
     `Shipping: ${order.shippingFee === 0 ? "Free" : formatPrice(order.shippingFee)}`,
-    `VAT: ${formatPrice(order.tax)}`,
+    // Only older orders had VAT added on top; current prices already include it.
+    ...(addedVat(order) > 0 ? [`VAT: ${formatPrice(addedVat(order))}`] : []),
     `Total: ${formatPrice(order.total)}`,
   ].join("\n");
 
@@ -201,5 +202,66 @@ export function orderStatusEmail(order: Order, appUrl: string): Template | null 
         `<p style="margin:0">${button(appUrl, `Visit ${BRAND}`)}</p>`,
     }),
     text: `Hi ${firstName(order)},\n\n${copy.message}\n\nOrder ${order.orderNumber}\n\n${itemsText(order)}\n\n${appUrl}`,
+  };
+}
+
+/* ─────────────────────────────── Support ─────────────────────────────── */
+
+/** A message quoted in an email, keeping the sender's line breaks. */
+function quote(body: string) {
+  return `<div style="margin:0 0 20px;padding:14px 16px;background:#f7f7f5;border-left:3px solid #0a0a0a;border-radius:8px;font-size:14px;line-height:1.6;color:#333;white-space:pre-wrap">${esc(body)}</div>`;
+}
+
+type TicketInfo = { id: string; ticketNumber: string; subject: string; customerName: string; customerEmail: string; orderNumber?: string };
+
+/** To admins: a customer opened a ticket (`isNew`) or replied to one. */
+export function supportAdminEmail(ticket: TicketInfo, message: string, appUrl: string, isNew: boolean): Template {
+  const link = `${appUrl}/admin/support/${ticket.id}`;
+  const what = isNew ? "opened a support ticket" : "replied to their support ticket";
+  return {
+    subject: isNew
+      ? `New support ticket ${ticket.ticketNumber}: ${ticket.subject}`
+      : `New reply on ${ticket.ticketNumber}: ${ticket.subject}`,
+    html: layout({
+      preheader: `${ticket.customerName} ${what}.`,
+      heading: isNew ? "New support ticket" : "New customer reply",
+      body:
+        p(`<strong>${esc(ticket.customerName)}</strong> (${esc(ticket.customerEmail)}) ${what}.`) +
+        p(
+          `<span style="color:#7c7c7c;font-size:13px">${esc(ticket.ticketNumber)} · ${esc(ticket.subject)}${
+            ticket.orderNumber ? ` · Order ${esc(ticket.orderNumber)}` : ""
+          }</span>`,
+        ) +
+        quote(message) +
+        `<p style="margin:0">${button(link, "Open ticket")}</p>`,
+    }),
+    text: `${ticket.customerName} (${ticket.customerEmail}) ${what}.\n\n${ticket.ticketNumber} · ${ticket.subject}${
+      ticket.orderNumber ? ` · Order ${ticket.orderNumber}` : ""
+    }\n\n${message}\n\nReply: ${link}`,
+  };
+}
+
+/** To the customer: the store replied to their ticket. Links straight to the conversation. */
+export function supportReplyEmail(ticket: TicketInfo, reply: string, appUrl: string, closed: boolean): Template {
+  const link = `${appUrl}/?support=${encodeURIComponent(ticket.id)}`;
+  const name = ticket.customerName.split(/\s+/)[0] || "there";
+  return {
+    subject: `Re: ${ticket.subject} [${ticket.ticketNumber}]`,
+    html: layout({
+      preheader: `We've replied to your support request ${ticket.ticketNumber}.`,
+      heading: "We've replied to your request",
+      body:
+        p(`Hi ${esc(name)}, our team has replied to <strong>${esc(ticket.subject)}</strong> (${esc(ticket.ticketNumber)}):`) +
+        quote(reply) +
+        p(
+          closed
+            ? "We've marked this request as resolved. If you need anything else, just reply in the conversation and it will reopen."
+            : "You can reply in the conversation on our website.",
+        ) +
+        `<p style="margin:0">${button(link, "View conversation")}</p>`,
+    }),
+    text: `Hi ${name},\n\nOur team has replied to "${ticket.subject}" (${ticket.ticketNumber}):\n\n${reply}\n\n${
+      closed ? "We've marked this request as resolved. Reply in the conversation to reopen it." : "Reply in the conversation:"
+    }\n${link}`,
   };
 }

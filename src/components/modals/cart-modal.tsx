@@ -107,7 +107,7 @@ export function CartModal({ freeShippingThreshold }: { freeShippingThreshold: nu
               <span className="text-font-light-muted">Subtotal</span>
               <span className="font-semibold">{formatPrice(subtotal)}</span>
             </div>
-            <p className="text-xs text-font-light-muted">Shipping and taxes calculated at checkout.</p>
+            <p className="text-xs text-font-light-muted">Delivery is calculated at checkout.</p>
             {/* Checkout requires an account: guests sign in first, then continue straight to checkout. */}
             <Button
               className="w-full"

@@ -1,4 +1,30 @@
 import type { NextConfig } from "next";
+import { networkInterfaces } from "node:os";
+
+/**
+ * Lets phones and tablets on the same Wi-Fi open the dev server at
+ * http://<this computer's LAN IP>:3000. Next.js blocks dev assets for any
+ * hostname other than localhost, so this computer's private IPv4 addresses are
+ * allowed (read at start-up, so it follows you between networks). Add other
+ * hostnames, e.g. a tunnel, with DEV_ALLOWED_ORIGINS="a.example.com,*.b.example.com".
+ * Development only; ignored by `next build`/`next start`.
+ */
+function devOrigins(): string[] {
+  const isPrivate = (ip: string) =>
+    /^10\./.test(ip) || /^192\.168\./.test(ip) || /^172\.(1[6-9]|2\d|3[01])\./.test(ip);
+
+  const lanIps = Object.values(networkInterfaces())
+    .flat()
+    .filter((net) => net && net.family === "IPv4" && !net.internal && isPrivate(net.address))
+    .map((net) => net!.address);
+
+  const extra = (process.env.DEV_ALLOWED_ORIGINS ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  return [...new Set([...lanIps, ...extra])];
+}
 
 type RemotePattern = { protocol: "https"; hostname: string; pathname?: string };
 
@@ -28,6 +54,7 @@ function imageHosts(): RemotePattern[] {
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
+  allowedDevOrigins: devOrigins(),
   images: {
     remotePatterns: imageHosts(),
   },

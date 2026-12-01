@@ -5,7 +5,7 @@ import { isActionError } from "@/lib/actions";
 import { ORDER_STATUS_FLOW, ORDER_STATUS_LABELS } from "@/lib/constants";
 import type { AdminOrdersPage } from "@/lib/order";
 import type { Order, OrderStatus } from "@/lib/types";
-import { cn, formatPrice, PRODUCT_IMAGE_FALLBACK } from "@/lib/utils";
+import { addedVat, cn, formatPrice, PRODUCT_IMAGE_FALLBACK } from "@/lib/utils";
 import {
   createColumnHelper,
   rowExpandingFeature,
@@ -184,7 +184,8 @@ function OrderDetails({ order }: { order: Order }) {
             label={`Shipping (${order.shippingMethod.name})`}
             value={order.shippingFee === 0 ? "Free" : formatPrice(order.shippingFee)}
           />
-          <SummaryRow label="VAT" value={formatPrice(order.tax)} />
+          {/* Only older orders had VAT added on top; current prices already include it. */}
+          {addedVat(order) > 0 && <SummaryRow label="VAT" value={formatPrice(addedVat(order))} />}
           <SummaryRow label="Total" value={formatPrice(order.total)} strong />
         </dl>
       </div>

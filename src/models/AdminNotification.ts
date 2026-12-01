@@ -1,9 +1,10 @@
+import { ADMIN_NOTIFICATION_TYPES } from "@/lib/constants";
 import mongoose, { models, Schema } from "mongoose";
 
-/** Admin bell notifications (new orders, low stock). Shared by all admins; read state is per admin. */
+/** Admin bell notifications (orders, stock, support). Shared by all admins; read state is per admin. */
 const adminNotificationSchema = new Schema(
   {
-    type: { type: String, enum: ["order_placed", "low_stock", "out_of_stock"], required: true },
+    type: { type: String, enum: ADMIN_NOTIFICATION_TYPES, required: true },
     title: { type: String, required: true },
     message: { type: String, required: true },
     /** Admin page to open, e.g. "/admin/orders?status=pending". */

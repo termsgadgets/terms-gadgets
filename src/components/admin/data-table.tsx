@@ -222,6 +222,10 @@ const PILL_STYLES: Record<string, string> = {
   cancelled: "bg-red-50 text-red-700 ring-red-200",
   failed: "bg-red-50 text-red-700 ring-red-200",
   refunded: "bg-stone-100 text-stone-600 ring-stone-200",
+  // Support tickets
+  open: "bg-amber-50 text-amber-700 ring-amber-200",
+  answered: "bg-sky-50 text-sky-700 ring-sky-200",
+  closed: "bg-stone-100 text-stone-600 ring-stone-200",
 };
 
 export function StatusPill({ status, label }: { status: string; label?: string }) {

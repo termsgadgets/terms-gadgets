@@ -192,10 +192,68 @@ export type User = {
 /** A user record that is safe to send to the client (no password hash). */
 export type SafeUser = User;
 
+/* ────────────────────────────── Support ────────────────────────────── */
+
+/** open = waiting on the store; answered = waiting on the customer; closed = done. */
+export type SupportTicketStatus = "open" | "answered" | "closed";
+export type SupportTopic = "order" | "payment" | "delivery" | "product" | "account" | "other";
+
+export type SupportMessage = {
+  id: string;
+  author: "customer" | "admin";
+  /** Customer's name, or the admin's name for staff replies. */
+  authorName: string;
+  body: string;
+  createdAt: TimeStamp;
+};
+
+export type SupportTicketSummary = {
+  id: string;
+  ticketNumber: string;
+  subject: string;
+  topic: SupportTopic;
+  /** Linked order, if the customer picked one. */
+  orderNumber?: string;
+  status: SupportTicketStatus;
+  customerName: string;
+  customerEmail: string;
+  messageCount: number;
+  lastMessagePreview: string;
+  lastMessageAuthor: SupportMessage["author"];
+  lastMessageAt: TimeStamp;
+  /** Unread for whoever is viewing: the customer (account) or the admins (dashboard). */
+  unread: boolean;
+  createdAt: TimeStamp;
+};
+
+export type SupportTicket = SupportTicketSummary & { messages: SupportMessage[] };
+
+export type DBSupportTicket = DBDoc & {
+  ticketNumber: string;
+  user: Types.ObjectId;
+  customerName: string;
+  customerEmail: string;
+  subject: string;
+  topic: SupportTopic;
+  orderNumber?: string;
+  status: SupportTicketStatus;
+  messages: { _id: Types.ObjectId; author: SupportMessage["author"]; authorName: string; body: string; createdAt: Date }[];
+  lastMessageAt: Date;
+  adminUnread: boolean;
+  customerUnread: boolean;
+};
+
+export type AdminNotificationType =
+  | "order_placed"
+  | "low_stock"
+  | "out_of_stock"
+  | "support_ticket"
+  | "support_message";
+
 /** An item in the admin notification bell. */
 export type AdminNotificationItem = {
   id: string;
-  type: "order_placed" | "low_stock" | "out_of_stock";
+  type: AdminNotificationType;
   title: string;
   message: string;
   url: string;

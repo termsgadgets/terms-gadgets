@@ -1,7 +1,7 @@
 import { isValidObjectId } from "mongoose";
 import { z, type ZodType } from "zod";
 import { sendError, type ActionError } from "./actions";
-import { MAX_DELIVERY_DAYS, PRODUCT_CATEGORY_IDS, SHIPPING_METHOD_IDS } from "./constants";
+import { MAX_DELIVERY_DAYS, PRODUCT_CATEGORY_IDS, SHIPPING_METHOD_IDS, SUPPORT_LIMITS, SUPPORT_TOPIC_IDS } from "./constants";
 
 /** Validate untrusted input. Returns the parsed data, or an `ActionError` for the first issue. */
 export function parseBody<T>(schema: ZodType<T>, payload: unknown): T | ActionError {
@@ -210,7 +210,12 @@ const deliveryOptionSchema = (name: string) =>
   z
     .object({
       price: formNumber(`${name} delivery price`).pipe(
-        z.number().min(0, `${name} delivery price can't be negative`).max(10_000_000, `${name} delivery price is too high`),
+        z
+          .number()
+          .min(0, `${name} delivery price can't be negative`)
+          .max(10_000_000, `${name} delivery price is too high`)
+          // Keeps order totals payable in naira notes (prices are rounded to ₦50 too).
+          .refine((n) => n % 50 === 0, `${name} delivery price must end in 00 or 50 (e.g. 5,000 or 5,050)`),
       ),
       minDays: deliveryDays(`${name} delivery "from" days`),
       maxDays: deliveryDays(`${name} delivery "to" days`),
@@ -256,4 +261,32 @@ export const bankDetailsSchema = z
 export const storeSettingsSchema = z.object({
   delivery: deliverySettingsSchema,
   bank: bankDetailsSchema,
+});
+
+/* ─────────────────────────────── Support ─────────────────────────────── */
+
+const supportMessageBody = z
+  .string({ error: "Write a message" })
+  .trim()
+  .min(2, "Write a message")
+  .max(SUPPORT_LIMITS.messageLength, `Messages can be up to ${SUPPORT_LIMITS.messageLength.toLocaleString()} characters`);
+
+export const createTicketSchema = z.object({
+  topic: z.enum(SUPPORT_TOPIC_IDS, { error: "Choose what this is about" }),
+  subject: requiredText("Subject", SUPPORT_LIMITS.subjectLength).pipe(z.string().min(3, "Subject is too short")),
+  /** Optional: one of the customer's own orders (checked in the action). */
+  orderNumber: z
+    .string()
+    .trim()
+    .max(40)
+    .optional()
+    .transform((v) => v || undefined),
+  message: supportMessageBody,
+});
+
+export type CreateTicketInput = z.input<typeof createTicketSchema>;
+
+export const ticketMessageSchema = z.object({
+  ticketId: objectIdSchema,
+  message: supportMessageBody,
 });

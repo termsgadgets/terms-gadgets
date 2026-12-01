@@ -81,7 +81,7 @@ input:-webkit-autofill:active {
   scrollbar-width: none;
 }
 .no-scrollbar::-webkit-scrollbar {
-  display: hidden;
+  display: none;
 }
 
 .tg-container {

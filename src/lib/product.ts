@@ -16,6 +16,7 @@ import mongoose from "mongoose";
 import { verifyUser } from "./auth";
 import Collection from "@/models/Collection";
 import { PRODUCT_CATEGORIES, PRODUCTS_PAGE_SIZE } from "./constants";
+import { adminPriceRange, customerPrice } from "./utils";
 
 type Filter = Record<string, unknown>;
 
@@ -170,7 +171,10 @@ function buildStoreBaseQuery(filters: ProductFilters): Filter {
   if (q) query.title = { $regex: escapeRegex(q), $options: "i" };
   if (filters.categories.length) query.category = { $in: filters.categories };
   if (filters.collections.length) query["collections.slug"] = { $in: filters.collections };
-  query.price = { $gte: filters.minPrice, $lte: filters.maxPrice };
+  // The filter uses storefront prices (admin price + half VAT, rounded to ₦50);
+  // the database stores admin prices, so convert the range back.
+  const { from, below } = adminPriceRange(filters.minPrice, filters.maxPrice);
+  query.price = { $gte: from, $lt: below };
 
   return query;
 }
@@ -268,7 +272,8 @@ export async function getStoreFilterOptions(): Promise<FilterOptions> {
   return {
     categories: PRODUCT_CATEGORIES.map((c) => ({ id: c.id, name: c.name })),
     collections: collections.map((c) => ({ id: c.slug, name: c.label })),
-    priceRange: { min: range?.min ?? 0, max: range?.max ?? 0 },
+    // In storefront prices, matching what the product cards show.
+    priceRange: { min: customerPrice(range?.min ?? 0), max: customerPrice(range?.max ?? 0) },
   };
 }
 

@@ -1,16 +1,19 @@
 import "server-only";
+import { getAdminNotificationEmail, sendEmail } from "./email";
+import { supportAdminEmail } from "./email/templates";
 import { connectDB } from "./mongodb";
 import { sendAdminPush } from "./push";
 import { formatPrice } from "./utils";
-import type { Order } from "./types";
+import type { AdminNotificationType, Order } from "./types";
 import AdminNotification from "@/models/AdminNotification";
 import Product from "@/models/Product";
+import User from "@/models/User";
 
 /** At or below this many units, admins get a "low stock" notification. */
 export const LOW_STOCK_LEVEL = 5;
 
 type NotificationInput = {
-  type: "order_placed" | "low_stock" | "out_of_stock";
+  type: AdminNotificationType;
   title: string;
   message: string;
   url: string;
@@ -38,6 +41,45 @@ export function notifyNewOrder(order: Order) {
     message: `${order.shippingAddress.name} ordered ${items} item${items === 1 ? "" : "s"} · ${formatPrice(order.total)}. Awaiting bank transfer.`,
     url: "/admin/orders?status=pending",
   });
+}
+
+/**
+ * Where admin emails go: ADMIN_NOTIFICATION_EMAIL when set, otherwise every
+ * active admin account.
+ */
+async function adminInboxes(): Promise<string[]> {
+  const configured = getAdminNotificationEmail();
+  if (configured) return [configured];
+  try {
+    await connectDB();
+    const admins = await User.find({ role: "admin", isActive: { $ne: false } }).select("email").lean<{ email: string }[]>();
+    return admins.map((a) => a.email);
+  } catch (error) {
+    console.error("adminInboxes failed:", error);
+    return [];
+  }
+}
+
+type SupportEvent = {
+  ticket: { id: string; ticketNumber: string; subject: string; customerName: string; customerEmail: string; orderNumber?: string };
+  message: string;
+  /** true: a new ticket; false: a customer reply on an existing one. */
+  isNew: boolean;
+  appUrl: string;
+};
+
+/** A customer opened a ticket or replied: bell + push + email for admins. Never throws. */
+export async function notifySupportActivity({ ticket, message, isNew, appUrl }: SupportEvent) {
+  const preview = message.length > 120 ? `${message.slice(0, 117)}…` : message;
+  await notifyAdmins({
+    type: isNew ? "support_ticket" : "support_message",
+    title: isNew ? `New ticket: ${ticket.subject}` : `${ticket.customerName} replied: ${ticket.subject}`,
+    message: isNew ? `${ticket.customerName}: ${preview}` : preview,
+    url: `/admin/support/${ticket.id}`,
+  });
+
+  const to = await adminInboxes();
+  if (to.length) await sendEmail({ to, replyTo: ticket.customerEmail, ...supportAdminEmail(ticket, message, appUrl, isNew) });
 }
 
 /** After stock is taken (order marked paid): warn about products that are now low or sold out. */

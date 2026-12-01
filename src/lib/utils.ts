@@ -1,3 +1,4 @@
+import { CUSTOMER_PRICE_MARKUP } from "./constants";
 import type { PriceBounds, Product } from "./types";
 
 // Naira, e.g. ₦180,000 — kobo only shown when present (₦13,500.75).
@@ -14,6 +15,25 @@ export const formatPrice = (value: number) => currency.format(value);
 /** Tiny className joiner — avoids adding a dependency for this. */
 export function cn(...classes: (string | false | null | undefined)[]) {
   return classes.filter(Boolean).join(" ");
+}
+
+const relativeTime = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+
+/** "just now", "5 minutes ago", "yesterday", "3 days ago"… */
+export function timeAgo(date: string | Date) {
+  const seconds = Math.round((new Date(date).getTime() - Date.now()) / 1000);
+  const steps: [Intl.RelativeTimeFormatUnit, number][] = [
+    ["year", 31_536_000],
+    ["month", 2_592_000],
+    ["week", 604_800],
+    ["day", 86_400],
+    ["hour", 3_600],
+    ["minute", 60],
+  ];
+  for (const [unit, size] of steps) {
+    if (Math.abs(seconds) >= size) return relativeTime.format(Math.round(seconds / size), unit);
+  }
+  return "just now";
 }
 
 export function greeting() {
@@ -72,9 +92,53 @@ export function productGallery(product: Product) {
   return [...new Set([...(product.images ?? []), ...product.variants.map((v) => v.mediaUrl)].filter(Boolean))];
 }
 
-/** Price for a product, using the variant's override when it has one. */
-export function productPrice(product: Product, variantId?: string) {
+/* ───────────────────────────── Pricing ───────────────────────────── */
+
+/** Storefront prices are rounded to the nearest ₦50 (they end in 50 or 00), to suit naira notes. */
+export const PRICE_ROUNDING = 50;
+
+/**
+ * What shoppers see and pay for an admin price: the price plus half the VAT,
+ * rounded to the nearest ₦50 (₦100,000 → ₦103,750; ₦99,980 → ₦103,750;
+ * halves round up). Used by the storefront and by the server when pricing
+ * orders, so the two always agree.
+ */
+export function customerPrice(adminPrice: number) {
+  return Math.round((adminPrice * (1 + CUSTOMER_PRICE_MARKUP)) / PRICE_ROUNDING) * PRICE_ROUNDING;
+}
+
+/**
+ * The admin-price range whose storefront prices fall within [min, max], for
+ * database queries (the database stores admin prices). Inverse of
+ * `customerPrice`: use as `{ $gte: from, $lt: below }`.
+ */
+export function adminPriceRange(min: number, max: number) {
+  const factor = 1 + CUSTOMER_PRICE_MARKUP;
+  // Storefront prices are k × 50 for whole k; Math.round(x) = k exactly when x ∈ [k − 0.5, k + 0.5).
+  const lowest = Math.ceil(min / PRICE_ROUNDING);
+  const highest = Math.floor(max / PRICE_ROUNDING);
+  return {
+    from: ((lowest - 0.5) * PRICE_ROUNDING) / factor,
+    below: ((highest + 0.5) * PRICE_ROUNDING) / factor,
+  };
+}
+
+/** The admin's price for a product, using the variant's override when it has one. */
+export function productBasePrice(product: Product, variantId?: string) {
   return getVariant(product, variantId)?.price ?? product.price;
+}
+
+/** Storefront price for a product (or one of its variants): see `customerPrice`. */
+export function productPrice(product: Product, variantId?: string) {
+  return customerPrice(productBasePrice(product, variantId));
+}
+
+/**
+ * VAT that was added on top of older orders (placed before prices included it).
+ * 0 for current orders, whose total is just items + delivery.
+ */
+export function addedVat(order: { total: number; subtotal: number; shippingFee: number }) {
+  return Math.max(0, Math.round((order.total - order.subtotal - order.shippingFee) * 100) / 100);
 }
 
 /** "New" badge: added within the last 30 days. */

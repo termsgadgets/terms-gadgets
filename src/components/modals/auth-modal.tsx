@@ -177,11 +177,13 @@ function ForgotForm({ onSwitch }: { onSwitch: (v: AuthView) => void }) {
 }
 
 function AccountView() {
-  const { user, setUser, close } = useUI();
+  const { user, setUser, close, accountTarget } = useUI();
   const [pending, setPending] = useState(false);
-  const [section, setSection] = useState<AccountSection | null>(null);
+  // Opened from a link (e.g. a support email): start in that section.
+  const [section, setSection] = useState<AccountSection | null>(accountTarget?.section ?? null);
+  const [ticketId] = useState(accountTarget?.ticketId);
   if (!user) return null;
-  if (section) return <AccountSectionView section={section} onBack={() => setSection(null)} />;
+  if (section) return <AccountSectionView section={section} ticketId={ticketId} onBack={() => setSection(null)} />;
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-4">

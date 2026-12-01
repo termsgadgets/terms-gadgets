@@ -1,11 +1,26 @@
-import type { Category, DeliveryOption, OrderStatus, ShippingMethodId } from "./types";
+import type {
+  AdminNotificationType,
+  Category,
+  DeliveryOption,
+  OrderStatus,
+  ShippingMethodId,
+  SupportTicketStatus,
+  SupportTopic,
+} from "./types";
 
 // All amounts are in Naira (₦).
 /** Free standard delivery from this subtotal, until an admin changes it in Admin → Settings. */
 export const DEFAULT_FREE_SHIPPING_THRESHOLD = 500_000;
 
-/** Nigerian VAT (7.5%). Used by the server when pricing an order. */
+/** Nigerian VAT (7.5%). */
 export const TAX_RATE = 0.075;
+
+/**
+ * Shoppers see (and pay) the admin's price plus half the VAT, already included,
+ * rounded to the nearest ₦50, so no VAT is added at checkout: ₦100,000 → ₦103,750.
+ * See `customerPrice()`.
+ */
+export const CUSTOMER_PRICE_MARKUP = TAX_RATE / 2;
 
 export const SHIPPING_METHOD_IDS = ["standard", "express"] as const;
 
@@ -68,3 +83,42 @@ export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   delivered: "Delivered",
   cancelled: "Cancelled",
 };
+
+/* ─────────────────────────────── Support ─────────────────────────────── */
+
+export const SUPPORT_TOPICS: { id: SupportTopic; label: string }[] = [
+  { id: "order", label: "An order" },
+  { id: "payment", label: "Payment / bank transfer" },
+  { id: "delivery", label: "Delivery" },
+  { id: "product", label: "A product" },
+  { id: "account", label: "My account" },
+  { id: "other", label: "Something else" },
+];
+export const SUPPORT_TOPIC_IDS = SUPPORT_TOPICS.map((t) => t.id) as [SupportTopic, ...SupportTopic[]];
+
+export const SUPPORT_STATUSES = ["open", "answered", "closed"] as const satisfies readonly SupportTicketStatus[];
+
+/** Shopper-facing wording; the admin dashboard uses its own (see admin support page). */
+export const SUPPORT_STATUS_LABELS: Record<SupportTicketStatus, string> = {
+  open: "Awaiting reply",
+  answered: "Replied",
+  closed: "Closed",
+};
+
+/** Abuse limits for the support system. */
+export const SUPPORT_LIMITS = {
+  /** Open or answered tickets a customer can have at once. */
+  activeTicketsPerCustomer: 10,
+  messagesPerTicket: 200,
+  messageLength: 5_000,
+  subjectLength: 120,
+};
+
+/** Everything the admin bell can show (also the AdminNotification schema enum). */
+export const ADMIN_NOTIFICATION_TYPES = [
+  "order_placed",
+  "low_stock",
+  "out_of_stock",
+  "support_ticket",
+  "support_message",
+] as const satisfies readonly AdminNotificationType[];

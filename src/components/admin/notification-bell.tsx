@@ -11,7 +11,7 @@ import { isActionError } from "@/lib/actions";
 import type { AdminNotificationItem } from "@/lib/types";
 import { cn } from "@/lib/utils";
 // Renamed: `Notification` is also the browser's notifications API, used below.
-import { Box, Danger, Notification as BellIcon } from "iconsax-reactjs";
+import { Box, Danger, MessageQuestion, Messages2, Notification as BellIcon } from "iconsax-reactjs";
 import { BellOff, BellRing, Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
@@ -105,6 +105,8 @@ const ICONS: Record<AdminNotificationItem["type"], { icon: typeof Box; className
   order_placed: { icon: Box, className: "bg-emerald-50 text-emerald-600" },
   low_stock: { icon: Danger, className: "bg-amber-50 text-amber-600" },
   out_of_stock: { icon: Danger, className: "bg-red-50 text-red-600" },
+  support_ticket: { icon: MessageQuestion, className: "bg-violet-50 text-violet-600" },
+  support_message: { icon: Messages2, className: "bg-sky-50 text-sky-600" },
 };
 
 export function NotificationBell({
@@ -180,7 +182,7 @@ export function NotificationBell({
               <div className="px-6 py-10 text-center">
                 <BellIcon size={28} className="mx-auto text-stone-300" />
                 <p className="mt-3 text-sm font-medium">You&apos;re all caught up</p>
-                <p className="mt-1 text-xs text-stone-500">New orders and low-stock alerts will show up here.</p>
+                <p className="mt-1 text-xs text-stone-500">New orders, support messages and low-stock alerts will show up here.</p>
               </div>
             ) : (
               <ul className="divide-y divide-stone-100">

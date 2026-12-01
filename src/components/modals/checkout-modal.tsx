@@ -1,13 +1,12 @@
 "use client";
 
 import Image from "next/image";
-import { Check, ChevronLeft, CircleCheckBig, Copy, Landmark } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, CircleCheckBig, Copy, Landmark } from "lucide-react";
 import { useEffect, useState } from "react";
 import { getAddressesAction } from "@/app/actions/account";
 import { placeOrderAction } from "@/app/actions/orders";
 import { isActionError } from "@/lib/actions";
 import { cart, useCart } from "@/lib/cart-store";
-import { TAX_RATE } from "@/lib/constants";
 import type { BankDetails, CartItem, SavedAddress, ShippingMethodId, StoreSettings } from "@/lib/types";
 import { cn, formatPrice, isFreeDelivery, productImage, productPrice } from "@/lib/utils";
 import { useUI } from "../providers";
@@ -21,7 +20,13 @@ type Values = Record<string, string>;
 export function CheckoutModal({ settings }: { settings: StoreSettings }) {
   const { modal, close } = useUI();
   return (
-    <Modal open={modal === "checkout"} onClose={close} title="Checkout" className="w-[min(96vw,64rem)]">
+    <Modal
+      open={modal === "checkout"}
+      onClose={close}
+      title="Checkout"
+      // Full screen on phones, so the delivery and payment steps get the whole height.
+      className="w-[min(96vw,64rem)] max-md:h-dvh max-md:max-h-dvh max-md:w-full max-md:max-w-full max-md:rounded-none"
+    >
       <CheckoutBody settings={settings} />
     </Modal>
   );
@@ -43,8 +48,8 @@ function CheckoutBody({ settings }: { settings: StoreSettings }) {
   const deliveryOptions = settings.delivery;
   const method = deliveryOptions.find((m) => m.id === values.shippingMethod) ?? deliveryOptions[0];
   const shipping = isFreeDelivery(method.id, subtotal, settings.freeShippingThreshold) ? 0 : method.price;
-  const tax = subtotal * TAX_RATE;
-  const total = subtotal + shipping + tax;
+  // Item prices already include VAT (see customerPrice), so nothing is added on top.
+  const total = subtotal + shipping;
 
   if (order) {
     return (
@@ -115,11 +120,11 @@ function CheckoutBody({ settings }: { settings: StoreSettings }) {
   }
 
   return (
-    <div className="grid md:grid-cols-[1fr_22rem]">
-      <div className="p-6 md:p-8">
+    <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className="min-w-0 px-5 pt-5 pb-6 md:p-8">
         <Stepper step={step} onStep={setStep} />
 
-        <form onSubmit={next} className="mt-8 space-y-5">
+        <form onSubmit={next} className="mt-5 space-y-4 md:mt-8 md:space-y-5">
           {step === 0 && (
             <>
               <div className="flex items-center justify-between">
@@ -159,13 +164,13 @@ function CheckoutBody({ settings }: { settings: StoreSettings }) {
           {step === 1 && (
             <>
               <h3 className="font-title text-lg">Delivery method</h3>
-              <div className="space-y-3">
+              <div className="space-y-2.5">
                 {deliveryOptions.map((m) => {
                   const free = isFreeDelivery(m.id, subtotal, settings.freeShippingThreshold);
                   return (
                     <label
                       key={m.id}
-                      className="flex cursor-pointer items-center gap-4 rounded-xl border border-font-light p-4 transition has-checked:border-primary has-checked:bg-font-light/20"
+                      className="flex cursor-pointer items-center gap-4 rounded-xl border border-font-light px-4 py-3 transition has-checked:border-primary has-checked:bg-font-light/20 md:p-4"
                     >
                       <input
                         type="radio"
@@ -199,24 +204,22 @@ function CheckoutBody({ settings }: { settings: StoreSettings }) {
               </h3>
               {bank ? (
                 <>
-                  <p className="text-sm text-font-light-muted">
-                    Transfer the total to the account below. After you place your order you&apos;ll get an order
-                    number. Use it as the transfer reference so we can match your payment.
+                  <p className="text-xs text-font-light-muted md:text-sm">
+                    Transfer the total to this account. Once you place your order, use your order number as the
+                    reference. We&apos;ll confirm when the payment arrives.
                   </p>
                   <TransferDetails bank={bank} amount={total} />
-                  <p className="text-xs text-font-light-muted">
-                    Your order is confirmed once we receive the payment. We&apos;ll email you when it&apos;s confirmed.
-                  </p>
                 </>
               ) : (
                 <p role="alert" className="rounded-lg bg-amber-50 px-3.5 py-2.5 text-sm text-amber-800">
                   Bank transfer details aren&apos;t available right now, so orders can&apos;t be placed. Please try again later.
                 </p>
               )}
-              <div className="space-y-2">
-                <ReviewRow label="Contact" value={values.email} onEdit={() => setStep(0)} />
-                <ReviewRow label="Method" value={`${method.name} · ${method.eta}`} onEdit={() => setStep(1)} />
-              </div>
+              <ReviewRow
+                label="Deliver"
+                value={`${method.name} to ${values.address}, ${values.city}`}
+                onEdit={() => setStep(1)}
+              />
             </>
           )}
 
@@ -226,25 +229,22 @@ function CheckoutBody({ settings }: { settings: StoreSettings }) {
             </p>
           )}
 
-          <div className="flex flex-col-reverse items-center justify-between gap-4 pt-4 sm:flex-row">
-            {step > 0 ? (
-              <button
-                type="button"
-                onClick={() => setStep(step - 1)}
-                className="flex items-center gap-1 text-sm text-font-light-muted hover:text-font"
-              >
-                <ChevronLeft className="size-4" /> Back to {STEPS[step - 1].toLowerCase()}
-              </button>
-            ) : (
-              <button type="button" onClick={() => open("cart")} className="flex items-center gap-1 text-sm text-font-light-muted hover:text-font">
-                <ChevronLeft className="size-4" /> Back to cart
-              </button>
-            )}
+          {/* Back and continue share one row, even on phones, to save height. */}
+          <div className="flex items-center justify-between gap-3 pt-2 md:gap-4 md:pt-4">
+            <button
+              type="button"
+              onClick={() => (step > 0 ? setStep(step - 1) : open("cart"))}
+              className="flex shrink-0 items-center gap-1 text-sm text-font-light-muted hover:text-font"
+            >
+              <ChevronLeft className="size-4" />
+              <span className="sm:hidden">Back</span>
+              <span className="hidden sm:inline">Back to {step > 0 ? STEPS[step - 1].toLowerCase() : "cart"}</span>
+            </button>
             <Button
               type="submit"
               loading={placing}
               disabled={step === STEPS.length - 1 && !bank}
-              className="w-full sm:w-auto sm:min-w-48"
+              className="min-w-0 flex-1 px-4 sm:flex-none sm:min-w-48 sm:px-5"
             >
               {step < STEPS.length - 1 ? `Continue to ${STEPS[step + 1].toLowerCase()}` : `Place order · ${formatPrice(total)}`}
             </Button>
@@ -252,7 +252,7 @@ function CheckoutBody({ settings }: { settings: StoreSettings }) {
         </form>
       </div>
 
-      <OrderSummary items={items} subtotal={subtotal} shipping={shipping} tax={tax} total={total} />
+      <OrderSummary items={items} subtotal={subtotal} shipping={shipping} total={total} />
     </div>
   );
 }
@@ -311,8 +311,8 @@ function TransferDetails({
   return (
     <dl className={cn("divide-y divide-font-light rounded-xl border border-font-light bg-font-light/20 text-sm", className)}>
       {rows.map((row) => (
-        <div key={row.label} className="flex items-center gap-3 px-4 py-2.5">
-          <dt className="w-32 shrink-0 text-font-light-muted">{row.label}</dt>
+        <div key={row.label} className="flex items-center gap-2 px-3 py-2 sm:gap-3 sm:px-4 sm:py-2.5">
+          <dt className="w-24 shrink-0 text-xs text-font-light-muted sm:w-32 sm:text-sm">{row.label}</dt>
           <dd className={cn("min-w-0 flex-1 break-words", row.strong && "font-semibold tabular-nums")}>{row.value}</dd>
           {row.copy && <CopyButton value={row.copy} label={row.label} />}
         </div>
@@ -400,8 +400,8 @@ function SavedAddressPicker({ onPick }: { onPick: (address: SavedAddress) => voi
 
 function ReviewRow({ label, value, onEdit }: { label: string; value: string; onEdit: () => void }) {
   return (
-    <div className="flex items-center gap-4 rounded-xl border border-font-light px-4 py-3 text-sm">
-      <span className="w-16 shrink-0 text-font-light-muted">{label}</span>
+    <div className="flex items-center gap-3 rounded-xl border border-font-light px-3 py-2.5 text-sm sm:gap-4 sm:px-4 sm:py-3">
+      <span className="w-14 shrink-0 text-font-light-muted sm:w-16">{label}</span>
       <span className="min-w-0 flex-1 truncate">{value}</span>
       <button type="button" onClick={onEdit} className="text-secondary hover:underline">
         Change
@@ -414,19 +414,37 @@ function OrderSummary({
   items,
   subtotal,
   shipping,
-  tax,
   total,
 }: {
   items: CartItem[];
   subtotal: number;
   shipping: number;
-  tax: number;
   total: number;
 }) {
+  // Phones: a one-line bar above the form (collapsed by default) so the steps fit the screen.
+  const [expanded, setExpanded] = useState(false);
+  const count = items.reduce((n, i) => n + i.quantity, 0);
+
   return (
-    <aside className="border-t border-font-light bg-font-light/20 p-6 md:border-t-0 md:border-l md:p-8">
-      <h3 className="font-title text-lg">Order summary</h3>
-      <ul className="mt-5 space-y-4">
+    <aside className="order-first border-b border-font-light bg-font-light/20 md:order-none md:border-b-0 md:border-l md:p-8">
+      <button
+        type="button"
+        onClick={() => setExpanded((e) => !e)}
+        aria-expanded={expanded}
+        className="flex w-full items-center gap-2 px-5 py-3 text-sm md:hidden"
+      >
+        <span className="font-medium">Order summary</span>
+        <span className="text-font-light-muted">
+          ({count} item{count === 1 ? "" : "s"})
+        </span>
+        <ChevronDown className={cn("size-4 text-font-light-muted transition", expanded && "rotate-180")} />
+        <span className="ml-auto font-semibold tabular-nums">{formatPrice(total)}</span>
+      </button>
+
+      <div className={cn("px-5 pb-5 md:block md:p-0", !expanded && "hidden")}>
+      <h3 className="hidden font-title text-lg md:block">Order summary</h3>
+      {/* On larger screens a long cart scrolls here instead of stretching the modal past the screen. */}
+      <ul className="space-y-4 overflow-y-auto overscroll-contain md:mt-5 md:max-h-[max(4.5rem,calc(90dvh_-_25rem))] md:pr-1">
         {items.map((item) => (
           <li key={item.lineId} className="flex items-center gap-3">
             <div className="relative h-16 w-14 shrink-0 overflow-hidden rounded-lg bg-font-light">
@@ -459,12 +477,12 @@ function OrderSummary({
       <dl className="mt-6 space-y-2 border-t border-font-light pt-5 text-sm">
         <Row label="Subtotal" value={formatPrice(subtotal)} />
         <Row label="Shipping" value={shipping === 0 ? "Free" : formatPrice(shipping)} />
-        <Row label="Estimated tax" value={formatPrice(tax)} />
         <div className="flex justify-between border-t border-font-light pt-3 text-base font-semibold">
           <dt>Total</dt>
           <dd>{formatPrice(total)}</dd>
         </div>
       </dl>
+      </div>
     </aside>
   );
 }

@@ -4,7 +4,7 @@ import Image from "next/image";
 import { Eye, Plus } from "lucide-react";
 import { cart } from "@/lib/cart-store";
 import type { Product } from "@/lib/types";
-import { formatPrice, isNewProduct, productImage } from "@/lib/utils";
+import { formatPrice, isNewProduct, productImage, productPrice } from "@/lib/utils";
 import { useUI } from "./providers";
 import { WishlistButton } from "./wishlist-button";
 
@@ -79,7 +79,7 @@ export function ProductCard({ product, categoryName, onQuickView, preload }: Pro
           <p className="mb-1 text-[11px] leading-4 tracking-wider text-font-light-muted uppercase">{categoryName}</p>
         )}
         <h3 className="line-clamp-1 text-sm leading-5 font-medium sm:text-[15px]">{product.title}</h3>
-        <p className="mt-1 text-sm leading-5 font-semibold tabular-nums sm:text-[15px]">{formatPrice(product.price)}</p>
+        <p className="mt-1 text-sm leading-5 font-semibold tabular-nums sm:text-[15px]">{formatPrice(productPrice(product))}</p>
       </div>
     </article>
   );

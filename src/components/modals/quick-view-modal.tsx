@@ -67,8 +67,10 @@ function QuickViewBody({
   }
 
   return (
-    <div className="grid md:grid-cols-2">
-      <div className="flex flex-col bg-font-light/50">
+    // grid-cols-1 (= minmax(0, 1fr)) + min-w-0: without them the single mobile column grows to the
+    // thumbnail strip's full width and the whole modal scrolls sideways.
+    <div className="grid grid-cols-1 md:grid-cols-2">
+      <div className="flex min-w-0 flex-col bg-font-light/50">
         <div className="relative aspect-4/5 md:aspect-auto md:min-h-[28rem] md:flex-1">
           <Image src={activeImage} alt={product.title} fill sizes="(min-width: 768px) 28rem, 94vw" className="object-cover" />
           {gallery.length > 1 && (
@@ -97,7 +99,12 @@ function QuickViewBody({
         </div>
 
         {gallery.length > 1 && (
-          <div className="flex gap-2 overflow-x-auto p-3" role="group" aria-label="Product images">
+          // Only this strip scrolls sideways (swipe on touch screens), snapping to each thumbnail.
+          <div
+            className="no-scrollbar flex snap-x snap-mandatory gap-2 overflow-x-auto overscroll-x-contain scroll-px-3 p-3"
+            role="group"
+            aria-label="Product images"
+          >
             {gallery.map((url, i) => (
               <button
                 key={url}
@@ -106,7 +113,7 @@ function QuickViewBody({
                 aria-label={`Show image ${i + 1}`}
                 aria-current={i === activeIndex}
                 className={cn(
-                  "relative size-16 shrink-0 overflow-hidden rounded-lg border-2 transition",
+                  "relative size-16 shrink-0 snap-start overflow-hidden rounded-lg border-2 transition",
                   i === activeIndex ? "border-primary" : "border-transparent opacity-70 hover:opacity-100",
                 )}
               >
@@ -116,7 +123,7 @@ function QuickViewBody({
           </div>
         )}
       </div>
-      <div className="flex flex-col p-6 md:p-8">
+      <div className="flex min-w-0 flex-col p-6 md:p-8">
         <button
           type="button"
           onClick={onClose}

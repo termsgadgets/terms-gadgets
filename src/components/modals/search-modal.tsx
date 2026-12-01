@@ -7,7 +7,7 @@ import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { searchProductsAction } from "@/app/actions/products";
 import { isActionError } from "@/lib/actions";
 import type { Product } from "@/lib/types";
-import { formatPrice, productImage } from "@/lib/utils";
+import { formatPrice, productImage, productPrice } from "@/lib/utils";
 import { useUI } from "../providers";
 import { Modal } from "../ui/modal";
 
@@ -130,7 +130,7 @@ function SearchBody({ initialQuery = "", onSeeAll, onSelect }: Props) {
                     <Image src={productImage(p)} alt="" fill sizes="56px" className="object-cover" />
                   </div>
                   <span className="flex-1 text-sm font-medium">{p.title}</span>
-                  <span className="text-sm">{formatPrice(p.price)}</span>
+                  <span className="text-sm">{formatPrice(productPrice(p))}</span>
                 </button>
               </li>
             ))}

@@ -1,9 +1,14 @@
 "use client";
 
+import { useUI } from "./providers";
+
+const CONTACT = "Contact support";
+
 export function Footer() {
+  const { open } = useUI();
   const columns = [
     { title: "Shop", links: ["New arrivals", "Best sellers", "Gift cards", "Sale"] },
-    { title: "Help", links: ["Shipping", "Returns", "Size guide", "Contact"] },
+    { title: "Help", links: ["Shipping", "Returns", "Size guide", CONTACT] },
     { title: "Company", links: ["Our story", "Sustainability", "Journal", "Careers"] },
   ];
 
@@ -37,9 +42,20 @@ export function Footer() {
             <ul className="mt-4 space-y-2.5 text-sm text-font-light-muted">
               {col.links.map((l) => (
                 <li key={l}>
-                  <a href="#" className="hover:text-white">
-                    {l}
-                  </a>
+                  {l === CONTACT ? (
+                    // Opens Account → Support (customers sign in first if needed).
+                    <button
+                      type="button"
+                      onClick={() => open("auth", { authView: "login", then: "auth", account: { section: "support" } })}
+                      className="hover:text-white"
+                    >
+                      {l}
+                    </button>
+                  ) : (
+                    <a href="#" className="hover:text-white">
+                      {l}
+                    </a>
+                  )}
                 </li>
               ))}
             </ul>
