@@ -12,9 +12,11 @@ type Props = {
   onQueryChange: (q: string) => void;
   /** Set in Admin → Settings; null = no free delivery. */
   freeShippingThreshold: number | null;
+  /** Show the "Services" link (when there are services to book). */
+  showServicesLink?: boolean;
 };
 
-export function Header({ query, onQueryChange, freeShippingThreshold }: Props) {
+export function Header({ query, onQueryChange, freeShippingThreshold, showServicesLink }: Props) {
   const { open, user } = useUI();
   const { count } = useCart();
 
@@ -48,6 +50,7 @@ export function Header({ query, onQueryChange, freeShippingThreshold }: Props) {
           <nav className="hidden items-center gap-6 text-sm md:flex">
             <a href="#shop" className="hover:text-secondary">Shop</a>
             <a href="#collections" className="hover:text-secondary">Collections</a>
+            {showServicesLink && <a href="#services" className="hover:text-secondary">Services</a>}
             <a href="#footer" className="hover:text-secondary">About</a>
           </nav>
 

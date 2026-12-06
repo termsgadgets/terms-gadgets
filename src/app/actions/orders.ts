@@ -15,6 +15,7 @@ import type { DBOrder, DBProduct, Order as OrderType, OrderItem, OrderStatus } f
 import { parseBody, placeOrderSchema, type PlaceOrderInput } from "@/lib/validation";
 import Order from "@/models/Order";
 import Product from "@/models/Product";
+import { jwtVerify, SignJWT } from "jose";
 import { isValidObjectId } from "mongoose";
 import { randomBytes } from "node:crypto";
 import { updateTag } from "next/cache";
@@ -26,6 +27,39 @@ const roundMoney = (n: number) => Math.round(n * 100) / 100;
 function generateOrderNumber() {
   const date = new Date().toISOString().slice(2, 10).replace(/-/g, ""); // YYMMDD
   return `TG-${date}-${randomBytes(3).toString("hex").toUpperCase()}`;
+}
+
+const reservationKey = new TextEncoder().encode(process.env.JWT_SECRET);
+const RESERVATION_AUDIENCE = "order-number";
+
+/**
+ * Checkout, payment step: picks the order ID up front so the customer sees it next to
+ * the bank details and can use it as the transfer reference. Returns a signed token that
+ * `placeOrderAction` accepts (only from the same customer, for 2 days).
+ */
+export async function reserveOrderNumberAction(): Promise<{ orderNumber: string; token: string } | ActionError> {
+  const session = await verifyUser(true);
+  if (!session) return sendError("Please sign in to place your order.", "auth");
+
+  const orderNumber = generateOrderNumber();
+  const token = await new SignJWT({ n: orderNumber, u: session.userId })
+    .setProtectedHeader({ alg: "HS256" })
+    .setAudience(RESERVATION_AUDIENCE)
+    .setIssuedAt()
+    .setExpirationTime("2d")
+    .sign(reservationKey);
+  return { orderNumber, token };
+}
+
+/** The order ID from a valid reservation for this customer, or null (a new one is made). */
+async function reservedOrderNumber(token: string | undefined, userId: string) {
+  if (!token) return null;
+  try {
+    const { payload } = await jwtVerify(token, reservationKey, { audience: RESERVATION_AUDIENCE });
+    return payload.u === userId && typeof payload.n === "string" && /^TG-\d{6}-[0-9A-F]{6}$/.test(payload.n) ? payload.n : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -139,8 +173,14 @@ export async function placeOrderAction(
     const tax = roundMoney(includedVat);
     const total = roundMoney(subtotal + shippingFee);
 
+    // The ID shown at the payment step (the customer may already have used it as a reference).
+    const reservedNumber = await reservedOrderNumber(input.reservation, session.userId);
+    if (reservedNumber && (await Order.exists({ orderNumber: reservedNumber }))) {
+      return sendError("This order has already been placed. You can find it under Account → Orders.");
+    }
+
     const order = await Order.create({
-      orderNumber: generateOrderNumber(),
+      orderNumber: reservedNumber ?? generateOrderNumber(),
       user: session.userId,
       email: input.email,
       items,

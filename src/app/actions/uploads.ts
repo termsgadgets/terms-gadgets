@@ -3,6 +3,7 @@
 import { sendError, type ActionError } from "@/lib/actions";
 import { verifyUser } from "@/lib/auth";
 import { getStorage, IMAGE_CONTENT_TYPES, MAX_IMAGE_BYTES, type UploadTarget } from "@/lib/storage";
+import type { UploadFolder } from "@/lib/storage/types";
 import { parseBody } from "@/lib/validation";
 import { z } from "zod";
 
@@ -13,7 +14,7 @@ const createUploadSchema = z.object({
     .int()
     .positive("The file is empty")
     .max(MAX_IMAGE_BYTES, `Images must be ${MAX_IMAGE_BYTES / 1024 / 1024} MB or smaller`),
-  folder: z.enum(["products", "collections"]),
+  folder: z.enum(["products", "collections", "services"]),
 });
 
 /**
@@ -24,7 +25,7 @@ const createUploadSchema = z.object({
 export async function createImageUploadAction(input: {
   contentType: string;
   size: number;
-  folder: "products" | "collections";
+  folder: UploadFolder;
 }): Promise<UploadTarget | ActionError> {
   const session = await verifyUser(true);
   if (!session || session.role !== "admin") return sendError("You don't have permission to upload images.");

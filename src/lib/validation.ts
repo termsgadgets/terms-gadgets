@@ -1,7 +1,17 @@
 import { isValidObjectId } from "mongoose";
 import { z, type ZodType } from "zod";
 import { sendError, type ActionError } from "./actions";
-import { MAX_DELIVERY_DAYS, PRODUCT_CATEGORY_IDS, SHIPPING_METHOD_IDS, SUPPORT_LIMITS, SUPPORT_TOPIC_IDS } from "./constants";
+import { isDateString } from "./booking-dates";
+import {
+  BOOKING_TIME_SLOTS,
+  MAX_DELIVERY_DAYS,
+  PRODUCT_CATEGORY_IDS,
+  SERVICE_MODES,
+  SERVICE_STATUSES,
+  SHIPPING_METHOD_IDS,
+  SUPPORT_LIMITS,
+  SUPPORT_TOPIC_IDS,
+} from "./constants";
 
 /** Validate untrusted input. Returns the parsed data, or an `ActionError` for the first issue. */
 export function parseBody<T>(schema: ZodType<T>, payload: unknown): T | ActionError {
@@ -124,9 +134,13 @@ const orderItemsSchema = z
     .min(1, "Your cart is empty")
     .max(50, "Too many items in one order");
 
+/** The signed order ID picked at the payment step (see `reserveOrderNumberAction`). */
+const reservationSchema = z.string().max(1_000).optional();
+
 export const placeOrderSchema = z.discriminatedUnion("fulfillment", [
   z.object({
     fulfillment: z.literal("delivery"),
+    reservation: reservationSchema,
     email: emailSchema,
     items: orderItemsSchema,
     shippingAddress: shippingAddressSchema,
@@ -134,6 +148,7 @@ export const placeOrderSchema = z.discriminatedUnion("fulfillment", [
   }),
   z.object({
     fulfillment: z.literal("pickup"),
+    reservation: reservationSchema,
     email: emailSchema,
     items: orderItemsSchema,
     contact: pickupContactSchema,
@@ -341,3 +356,110 @@ export const ticketMessageSchema = z.object({
   ticketId: objectIdSchema,
   message: supportMessageBody,
 });
+
+/* ─────────────────────────────── Services ─────────────────────────────── */
+
+const moneySchema = (label: string) =>
+  formNumber(label).pipe(z.number().min(0, `${label} can't be negative`).max(1_000_000_000, `${label} is too high`));
+
+/** Admin → Services form. */
+export const serviceSchema = z.object({
+  title: requiredText("Name", 120).pipe(z.string().min(2, "Name is too short")),
+  description: z.string().trim().max(2_000, "Description is too long").default(""),
+  price: moneySchema("Price").pipe(z.number().positive("Price must be greater than 0")),
+  priceFrom: z.boolean().default(false),
+  duration: z
+    .string()
+    .trim()
+    .max(60, "Duration is too long")
+    .optional()
+    .transform((v) => v || undefined),
+  mediaUrl: z
+    .string()
+    .trim()
+    .max(2000)
+    .optional()
+    .transform((v) => v || undefined),
+  modes: z
+    .array(z.enum(SERVICE_MODES))
+    .min(1, "Choose at least one place this service can be done")
+    .transform((modes) => SERVICE_MODES.filter((m) => modes.includes(m))),
+  status: z.enum(SERVICE_STATUSES, { error: "Choose whether the service is shown" }),
+});
+
+export type ServiceInput = z.output<typeof serviceSchema>;
+
+const bookingDateSchema = z.string().refine(isDateString, "Choose a date");
+const bookingTimeSchema = z.string().refine((t) => BOOKING_TIME_SLOTS.includes(t), "Choose a time");
+const optionalNote = (max = 1_000) =>
+  z
+    .string()
+    .trim()
+    .max(max, `Keep the note under ${max.toLocaleString()} characters`)
+    .optional()
+    .transform((v) => v || undefined);
+
+const bookingBase = {
+  serviceId: objectIdSchema,
+  date: bookingDateSchema,
+  time: bookingTimeSchema,
+  name: requiredText("Full name", 100),
+  phone: requiredText("Phone", 30),
+  email: emailSchema,
+  notes: optionalNote(),
+};
+
+/** Customer booking form. Home service needs an address; office visits don't. */
+export const createBookingSchema = z.discriminatedUnion(
+  "mode",
+  [
+    z.object({
+      ...bookingBase,
+      mode: z.literal("home"),
+      address: z.object({
+        address: requiredText("Address", 200),
+        city: requiredText("City"),
+        region: requiredText("State"),
+      }),
+    }),
+    z.object({ ...bookingBase, mode: z.literal("office") }),
+  ],
+  { error: "Choose where you'd like the service" },
+);
+
+export type CreateBookingInput = z.input<typeof createBookingSchema>;
+
+/** Fees the admin sets when accepting or proposing a new date. */
+const bookingFees = {
+  serviceFee: moneySchema("Service price"),
+  /** Home service only; empty = no extra charge. */
+  homeFee: z.preprocess((v) => (v === "" || v == null ? 0 : v), moneySchema("Home visit fee")),
+};
+
+export const acceptBookingSchema = z.object({
+  bookingId: objectIdSchema,
+  ...bookingFees,
+  note: optionalNote(),
+});
+
+export const rescheduleBookingSchema = z.object({
+  bookingId: objectIdSchema,
+  date: bookingDateSchema,
+  time: bookingTimeSchema,
+  // Not sent once the booking is paid (the price is fixed by then).
+  serviceFee: bookingFees.serviceFee.optional(),
+  homeFee: bookingFees.homeFee.optional(),
+  note: optionalNote(),
+});
+
+/** Decline or cancel, with an optional reason for the customer. */
+export const bookingNoteSchema = z.object({
+  bookingId: objectIdSchema,
+  note: optionalNote(),
+});
+
+/** Admin → Settings: days customers can't book. */
+export const blockedDatesSchema = z
+  .array(bookingDateSchema)
+  .max(366, "That's too many blocked days. Remove some past ones.")
+  .transform((days) => [...new Set(days)].sort());

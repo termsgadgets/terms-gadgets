@@ -11,7 +11,7 @@ import { isActionError } from "@/lib/actions";
 import type { AdminNotificationItem } from "@/lib/types";
 import { cn } from "@/lib/utils";
 // Renamed: `Notification` is also the browser's notifications API, used below.
-import { Box, Danger, MessageQuestion, Messages2, Notification as BellIcon } from "iconsax-reactjs";
+import { Box, Calendar, CalendarEdit, Danger, MessageQuestion, Messages2, Notification as BellIcon } from "iconsax-reactjs";
 import { BellOff, BellRing, Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
@@ -107,6 +107,8 @@ const ICONS: Record<AdminNotificationItem["type"], { icon: typeof Box; className
   out_of_stock: { icon: Danger, className: "bg-red-50 text-red-600" },
   support_ticket: { icon: MessageQuestion, className: "bg-violet-50 text-violet-600" },
   support_message: { icon: Messages2, className: "bg-sky-50 text-sky-600" },
+  booking_request: { icon: Calendar, className: "bg-teal-50 text-teal-600" },
+  booking_update: { icon: CalendarEdit, className: "bg-indigo-50 text-indigo-600" },
 };
 
 export function NotificationBell({

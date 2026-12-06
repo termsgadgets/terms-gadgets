@@ -1,10 +1,11 @@
 import "server-only";
 import { getAdminNotificationEmail, sendEmail } from "./email";
-import { supportAdminEmail } from "./email/templates";
+import { formatBookingSlot } from "./booking-dates";
+import { adminBookingResponseEmail, adminNewBookingEmail, supportAdminEmail } from "./email/templates";
 import { connectDB } from "./mongodb";
 import { sendAdminPush } from "./push";
 import { formatPrice } from "./utils";
-import type { AdminNotificationType, Order } from "./types";
+import type { AdminNotificationType, Booking, Order } from "./types";
 import AdminNotification from "@/models/AdminNotification";
 import Product from "@/models/Product";
 import User from "@/models/User";
@@ -104,4 +105,32 @@ export async function notifyLowStock(productIds: string[]) {
   } catch (error) {
     console.error("notifyLowStock failed:", error);
   }
+}
+
+const bookingUrl = (booking: Booking) => `/admin/bookings?q=${encodeURIComponent(booking.bookingNumber)}`;
+
+/** A customer booked a service: bell + push + email for admins. Never throws. */
+export async function notifyNewBooking(booking: Booking, appUrl: string) {
+  await notifyAdmins({
+    type: "booking_request",
+    title: `New booking: ${booking.service.title}`,
+    message: `${booking.name} · ${formatBookingSlot(booking.date, booking.time)} · ${booking.mode === "home" ? "Home service" : "At the office"}. Accept, reschedule or decline.`,
+    url: bookingUrl(booking),
+  });
+  const to = await adminInboxes();
+  if (to.length) await sendEmail({ to, replyTo: booking.email, ...adminNewBookingEmail(booking, appUrl) });
+}
+
+/** The customer accepted or declined a new date the admin proposed. Never throws. */
+export async function notifyBookingResponse(booking: Booking, appUrl: string, approved: boolean) {
+  await notifyAdmins({
+    type: "booking_update",
+    title: `${booking.name} ${approved ? "accepted" : "declined"} the new date`,
+    message: approved
+      ? `${booking.service.title} is now on ${formatBookingSlot(booking.date, booking.time)}.`
+      : `${booking.service.title} (${booking.bookingNumber}) was cancelled.`,
+    url: bookingUrl(booking),
+  });
+  const to = await adminInboxes();
+  if (to.length) await sendEmail({ to, replyTo: booking.email, ...adminBookingResponseEmail(booking, appUrl, approved) });
 }

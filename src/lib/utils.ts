@@ -160,3 +160,9 @@ export function toPriceBounds(range: { min: number; max: number }): PriceBounds 
   if (max <= min) max = min + step * 10;
   return { min, max, step };
 }
+
+/* ───────────────────────────── Services ───────────────────────────── */
+
+/** "₦15,000", or "From ₦15,000" when the final price depends on the job. */
+export const formatServicePrice = (s: { price: number; priceFrom: boolean }) =>
+  `${s.priceFrom ? "From " : ""}${formatPrice(s.price)}`;

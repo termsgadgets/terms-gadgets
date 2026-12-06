@@ -1,4 +1,4 @@
-import { Box, Category2, Home2, Icon, MessageQuestion, Setting2, Tag } from "iconsax-reactjs";
+import { Box, Briefcase, Calendar, Category2, Home2, Icon, MessageQuestion, Setting2, Tag } from "iconsax-reactjs";
 import { Globe, LucideIcon } from "lucide-react";
 
 type SidebarLinkProps = {
@@ -22,6 +22,8 @@ export const sidebarlinks: SidebarLinkProps[] = [
   { label: "Orders", icon: Box, route: "/admin/orders", matchingRoutes: ['/admin/orders'] },
   { label: "Products", icon: Tag, route: "/admin/products", matchingRoutes: ['/admin/products/*'] },
   { label: "Collections", icon: Category2, route: "/admin/collections", matchingRoutes: ['/admin/collections/*'] },
+  { label: "Services", icon: Briefcase, route: "/admin/services", matchingRoutes: ['/admin/services/*'] },
+  { label: "Bookings", icon: Calendar, route: "/admin/bookings", matchingRoutes: ['/admin/bookings'] },
   { label: "Support", icon: MessageQuestion, route: "/admin/support", matchingRoutes: ['/admin/support/*'] },
   { label: "Settings", icon: Setting2, route: "/admin/settings", matchingRoutes: ['/admin/settings'] },
   { label: "Visit Site", icon: Globe, route: "/", matchingRoutes: ['/'] },

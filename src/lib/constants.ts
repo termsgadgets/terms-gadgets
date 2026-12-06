@@ -1,8 +1,11 @@
 import type {
   AdminNotificationType,
+  BookingStatus,
   Category,
   DeliveryOption,
   OrderStatus,
+  ServiceMode,
+  ServiceStatus,
   ShippingMethodId,
   SupportTicketStatus,
   SupportTopic,
@@ -124,4 +127,63 @@ export const ADMIN_NOTIFICATION_TYPES = [
   "out_of_stock",
   "support_ticket",
   "support_message",
+  "booking_request",
+  "booking_update",
 ] as const satisfies readonly AdminNotificationType[];
+
+/* ─────────────────────────────── Services ─────────────────────────────── */
+
+export const SERVICE_MODES = ["home", "office"] as const satisfies readonly ServiceMode[];
+export const SERVICE_STATUSES = ["active", "hidden"] as const satisfies readonly ServiceStatus[];
+
+export const SERVICE_MODE_LABELS: Record<ServiceMode, string> = {
+  home: "Home service",
+  office: "At our office",
+};
+
+/** Bookable start times (Lagos time). Customers pick one; admins can propose any of these when rescheduling. */
+export const BOOKING_TIME_SLOTS = ["09:00", "10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00"];
+
+/** How far ahead customers can book, in days. */
+export const BOOKING_WINDOW_DAYS = 90;
+
+/** Same-day bookings need at least this much notice. */
+export const BOOKING_LEAD_MINUTES = 60;
+
+/** Open bookings (not finished, declined or cancelled) a customer can have at once. */
+export const MAX_ACTIVE_BOOKINGS = 5;
+
+export const BOOKING_STATUSES = [
+  "requested",
+  "rescheduled",
+  "confirmed",
+  "paid",
+  "completed",
+  "declined",
+  "cancelled",
+] as const satisfies readonly BookingStatus[];
+
+/** Still waiting on someone and not paid: these are cancelled automatically once overdue. */
+export const UNPAID_ACTIVE_BOOKING_STATUSES = ["requested", "rescheduled", "confirmed"] as const satisfies readonly BookingStatus[];
+
+/** Admin dashboard wording. */
+export const BOOKING_STATUS_LABELS: Record<BookingStatus, string> = {
+  requested: "New request",
+  rescheduled: "New date proposed",
+  confirmed: "Awaiting payment",
+  paid: "Paid",
+  completed: "Completed",
+  declined: "Declined",
+  cancelled: "Cancelled",
+};
+
+/** Customer wording. */
+export const BOOKING_STATUS_LABELS_CUSTOMER: Record<BookingStatus, string> = {
+  requested: "Awaiting confirmation",
+  rescheduled: "New date proposed",
+  confirmed: "Confirmed · awaiting payment",
+  paid: "Paid",
+  completed: "Completed",
+  declined: "Declined",
+  cancelled: "Cancelled",
+};

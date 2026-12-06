@@ -3,7 +3,8 @@
 import { sendError, type ActionError } from "@/lib/actions";
 import { verifyUser } from "@/lib/auth";
 import { connectDB } from "@/lib/mongodb";
-import { bankDetailsSchema, deliverySettingsSchema, freeShippingThresholdSchema, parseBody, pickupLocationSchema } from "@/lib/validation";
+import { lagosToday } from "@/lib/booking-dates";
+import { bankDetailsSchema, blockedDatesSchema, deliverySettingsSchema, freeShippingThresholdSchema, parseBody, pickupLocationSchema } from "@/lib/validation";
 import StoreSettings from "@/models/StoreSettings";
 import { updateTag } from "next/cache";
 
@@ -13,7 +14,7 @@ import { updateTag } from "next/cache";
  * same for `express` (delivery window in business days, 0 = same day),
  * `freeShippingThreshold` (empty = no free delivery), and `bankName`, `accountNumber`, `accountName` (bank transfer;
  * all three or none), and `pickupAddress`, `pickupPhone`, `pickupEmail`, `pickupHours` (store pickup;
- * all empty = pickup not offered).
+ * all empty = pickup not offered), and `blockedDates` (one entry per day customers can't book services).
  * New orders use these straight away; existing orders keep what they were charged.
  * Error `path`s: "standard" | "express" | "freeShippingThreshold" | "bankName" | "accountNumber" | "accountName" | "pickupAddress" | "pickupPhone" | "pickupEmail".
  */
@@ -53,11 +54,19 @@ export async function updateStoreSettingsAction(
   });
   if (pickup && "error" in pickup) return pickup;
 
+  // Past days don't matter any more, so they're dropped.
+  const today = lagosToday();
+  const blockedDates = parseBody(
+    blockedDatesSchema,
+    formData.getAll("blockedDates").map(String).filter((d) => d >= today),
+  );
+  if ("error" in blockedDates) return { ...blockedDates, path: "blockedDates" };
+
   try {
     await connectDB();
     // $set replaces each delivery option whole, so the old free-text `eta` goes too.
     // A null threshold is saved as null (= turned off), not removed (= default).
-    const $set: Record<string, unknown> = { delivery, freeShippingThreshold: threshold };
+    const $set: Record<string, unknown> = { delivery, freeShippingThreshold: threshold, blockedDates };
     const $unset: Record<string, 1> = {};
     if (bank) $set.bank = bank;
     else $unset.bank = 1;

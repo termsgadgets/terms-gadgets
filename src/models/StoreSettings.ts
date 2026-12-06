@@ -47,6 +47,10 @@ const storeSettingsSchema = new Schema(
       ),
       default: undefined,
     },
+    // Days customers can't book services ("YYYY-MM-DD", Lagos time).
+    blockedDates: { type: [String], default: [] },
+    // Set once the default services have been added (lib/default-services.ts), so they are never re-added.
+    defaultServicesSeeded: { type: Boolean },
   },
   { timestamps: true },
 );

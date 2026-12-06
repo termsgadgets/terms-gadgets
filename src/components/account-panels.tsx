@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, ChevronLeft, Heart, LifeBuoy, MapPin, Package, Trash2 } from "lucide-react";
+import { CalendarDays, ChevronDown, ChevronLeft, Heart, LifeBuoy, MapPin, Package, Trash2 } from "lucide-react";
 import Image from "next/image";
 import { useEffect, useEffectEvent, useState, useTransition, type ReactNode } from "react";
 import {
@@ -11,20 +11,24 @@ import {
   saveAddressAction,
   setDefaultAddressAction,
 } from "@/app/actions/account";
+import { getMyBookingsAction, respondToRescheduleAction } from "@/app/actions/bookings";
+import { formatBookingDate, formatBookingSlot } from "@/lib/booking-dates";
 import { isActionError, type ActionError } from "@/lib/actions";
 import { cart } from "@/lib/cart-store";
-import { ORDER_STATUS_LABELS } from "@/lib/constants";
-import type { Order, OrderStatus, Product, SavedAddress } from "@/lib/types";
-import { addedVat, cn, formatPrice, PRODUCT_IMAGE_FALLBACK, productImage, productPrice } from "@/lib/utils";
+import { BOOKING_STATUS_LABELS_CUSTOMER, ORDER_STATUS_LABELS, SERVICE_MODE_LABELS } from "@/lib/constants";
+import type { BankDetails, Booking, BookingStatus, Order, OrderStatus, Product, SavedAddress } from "@/lib/types";
+import { addedVat, cn, formatPrice, formatServicePrice, PRODUCT_IMAGE_FALLBACK, productImage, productPrice } from "@/lib/utils";
 import { wishlist } from "@/lib/wishlist-store";
+import { ReferenceNotice, ShopLocationDetails, TransferDetails } from "./payment-details";
 import { useUI } from "./providers";
 import { SupportPanel } from "./support-panel";
 import { Button, Field } from "./ui/form";
 
-export type AccountSection = "orders" | "addresses" | "wishlist" | "support";
+export type AccountSection = "orders" | "bookings" | "addresses" | "wishlist" | "support";
 
 export const ACCOUNT_SECTIONS: { id: AccountSection; label: string; icon: ReactNode }[] = [
   { id: "orders", label: "Orders", icon: <Package className="size-4" /> },
+  { id: "bookings", label: "Service bookings", icon: <CalendarDays className="size-4" /> },
   { id: "addresses", label: "Addresses", icon: <MapPin className="size-4" /> },
   { id: "wishlist", label: "Wishlist", icon: <Heart className="size-4" /> },
   { id: "support", label: "Support", icon: <LifeBuoy className="size-4" /> },
@@ -34,11 +38,14 @@ export function AccountSectionView({
   section,
   onBack,
   ticketId,
+  bookingId,
 }: {
   section: AccountSection;
   onBack: () => void;
   /** Support: open this conversation directly (link from a reply email). */
   ticketId?: string;
+  /** Bookings: open this booking directly (link from a booking email). */
+  bookingId?: string;
 }) {
   return (
     <div>
@@ -51,6 +58,8 @@ export function AccountSectionView({
       </button>
       {section === "orders" ? (
         <OrdersPanel />
+      ) : section === "bookings" ? (
+        <BookingsPanel initialBookingId={bookingId} />
       ) : section === "addresses" ? (
         <AddressesPanel />
       ) : section === "wishlist" ? (
@@ -251,6 +260,247 @@ function Row({ label, value, strong }: { label: string; value: string; strong?: 
 
 function formatOrderAddress(a: Order["shippingAddress"]) {
   return [a.name, a.address, a.city, a.region, a.phone].filter(Boolean).join(", ");
+}
+
+/* ─────────────────────────────── Bookings ─────────────────────────────── */
+
+const BOOKING_STYLES: Record<BookingStatus, string> = {
+  requested: "bg-amber-50 text-amber-700",
+  rescheduled: "bg-violet-50 text-violet-700",
+  confirmed: "bg-sky-50 text-sky-700",
+  paid: "bg-emerald-50 text-emerald-700",
+  completed: "bg-emerald-50 text-emerald-700",
+  declined: "bg-stone-100 text-stone-600",
+  cancelled: "bg-stone-100 text-stone-600",
+};
+
+function BookingsPanel({ initialBookingId }: { initialBookingId?: string }) {
+  const { state, retry, setData } = useLoad(getMyBookingsAction);
+
+  if (state.status === "loading") return <Loading />;
+  if (state.status === "error") return <LoadError message={state.error} onRetry={retry} />;
+  const { bookings, bank } = state.data;
+  if (bookings.length === 0) {
+    return (
+      <Empty
+        icon={<CalendarDays className="size-8" />}
+        title="No bookings yet"
+        message="Services you book from our store will show up here."
+      />
+    );
+  }
+
+  return (
+    <ul className="space-y-3">
+      {bookings.map((booking) => (
+        <BookingRow
+          key={booking.id}
+          booking={booking}
+          bank={bank}
+          defaultOpen={booking.id === initialBookingId || (!initialBookingId && booking.status === "rescheduled")}
+          onChange={(updated) => setData({ bank, bookings: bookings.map((b) => (b.id === updated.id ? updated : b)) })}
+        />
+      ))}
+    </ul>
+  );
+}
+
+function BookingRow({
+  booking,
+  bank,
+  defaultOpen,
+  onChange,
+}: {
+  booking: Booking;
+  bank: BankDetails | null;
+  defaultOpen: boolean;
+  onChange: (booking: Booking) => void;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  const b = booking;
+
+  return (
+    <li className={cn("rounded-xl border", b.status === "rescheduled" ? "border-violet-300" : "border-font-light")}>
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className="flex w-full items-center gap-3 px-4 py-3 text-left"
+      >
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="truncate text-sm font-medium">{b.service.title}</p>
+            <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-medium", BOOKING_STYLES[b.status])}>
+              {BOOKING_STATUS_LABELS_CUSTOMER[b.status]}
+            </span>
+          </div>
+          <p className="mt-0.5 text-xs text-font-light-muted">
+            {b.bookingNumber} · {formatBookingSlot(b.date, b.time)}
+          </p>
+        </div>
+        <p className="text-sm font-semibold whitespace-nowrap tabular-nums">
+          {b.total != null ? formatPrice(b.total) : formatServicePrice(b.service)}
+        </p>
+        <ChevronDown className={cn("size-4 shrink-0 text-font-muted transition", open && "rotate-180")} />
+      </button>
+
+      {open && (
+        <div className="space-y-4 border-t border-font-light px-4 py-4 text-sm">
+          <BookingStatusNote booking={b} bank={bank} onChange={onChange} />
+
+          <dl className="space-y-1 text-xs text-font-light-muted">
+            <Row label="Booking ID" value={b.bookingNumber} />
+            <Row label="When" value={formatBookingSlot(b.date, b.time)} />
+            <Row label="Where" value={SERVICE_MODE_LABELS[b.mode]} />
+            {b.total != null ? (
+              <>
+                <Row label="Service" value={formatPrice(b.serviceFee ?? 0)} />
+                {b.mode === "home" && <Row label="Home visit fee" value={b.homeFee ? formatPrice(b.homeFee) : "Free"} />}
+                <Row label="Total" value={formatPrice(b.total)} strong />
+              </>
+            ) : (
+              <Row label="Price" value={`${formatServicePrice(b.service)} (we'll confirm the final price)`} />
+            )}
+          </dl>
+
+          {b.mode === "home" && b.address ? (
+            <div className="border-t border-font-light pt-3 text-xs text-font-light-muted">
+              <p className="mb-1 font-medium text-font">We&apos;ll come to</p>
+              <p>{[b.address.address, b.address.city, b.address.region].filter(Boolean).join(", ")}</p>
+            </div>
+          ) : (
+            b.officeLocation &&
+            !["declined", "cancelled", "completed"].includes(b.status) && (
+              <ShopLocationDetails location={b.officeLocation} title="Our office">
+                Come to us at your booking time. Reach out if you have any questions before you come.
+              </ShopLocationDetails>
+            )
+          )}
+
+          {b.notes && (
+            <div className="border-t border-font-light pt-3 text-xs text-font-light-muted">
+              <p className="mb-1 font-medium text-font">Your note</p>
+              <p className="whitespace-pre-wrap">{b.notes}</p>
+            </div>
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** What happens next for this booking, and what the customer needs to do. */
+function BookingStatusNote({
+  booking: b,
+  bank,
+  onChange,
+}: {
+  booking: Booking;
+  bank: BankDetails | null;
+  onChange: (booking: Booking) => void;
+}) {
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const note = b.adminNote && (
+    <blockquote className="border-l-2 border-font-light pl-3 text-xs whitespace-pre-wrap text-font-light-muted">
+      <span className="mb-0.5 block font-medium text-font">Note from us</span>
+      {b.adminNote}
+    </blockquote>
+  );
+
+  function respond(approve: boolean) {
+    setError(null);
+    startTransition(async () => {
+      try {
+        const result = await respondToRescheduleAction(b.id, approve);
+        if (isActionError(result)) setError(result.error);
+        else onChange(result.booking);
+      } catch {
+        setError("Couldn't send your answer. Please try again.");
+      }
+    });
+  }
+
+  switch (b.status) {
+    case "requested":
+      return (
+        <p className="rounded-lg bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
+          We&apos;re checking that we&apos;re available on {formatBookingSlot(b.date, b.time)}. We&apos;ll email you once we
+          confirm, with the final price. <strong>You don&apos;t need to pay anything yet.</strong>
+        </p>
+      );
+
+    case "rescheduled":
+      return (
+        <div className="space-y-3 rounded-lg border border-violet-200 bg-violet-50 p-3">
+          <p className="text-sm text-violet-950">
+            We can&apos;t make {formatBookingSlot(b.date, b.time)}. Can we do{" "}
+            <strong>{b.proposed ? formatBookingSlot(b.proposed.date, b.proposed.time) : "another date"}</strong> instead?
+          </p>
+          {note}
+          {b.total != null && b.paymentStatus === "unpaid" && (
+            <p className="text-xs text-violet-900">
+              Total: <strong>{formatPrice(b.total)}</strong>. If you accept, you can pay any time before the new date.
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button className="px-4 py-2" loading={pending} onClick={() => respond(true)}>
+              Accept new date
+            </Button>
+            <Button variant="outline" className="px-4 py-2" disabled={pending} onClick={() => respond(false)}>
+              Decline and cancel
+            </Button>
+          </div>
+          {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
+        </div>
+      );
+
+    case "confirmed":
+      return (
+        <div className="space-y-3">
+          <p className="rounded-lg bg-sky-50 px-3 py-2.5 text-xs text-sky-900">
+            Confirmed for <strong>{formatBookingSlot(b.date, b.time)}</strong>. Please pay the total{" "}
+            <strong>before {formatBookingDate(b.date)}</strong>. If we haven&apos;t received it by the end of the next day, the
+            booking is cancelled automatically.
+          </p>
+          {note}
+          <ReferenceNotice id={b.bookingNumber} kind="booking" />
+          {bank ? (
+            <TransferDetails bank={bank} amount={b.total ?? 0} reference={b.bookingNumber} />
+          ) : (
+            <p className="text-xs text-font-light-muted">Our bank details will be emailed to you.</p>
+          )}
+        </div>
+      );
+
+    case "paid":
+      return (
+        <p className="rounded-lg bg-emerald-50 px-3 py-2.5 text-xs text-emerald-900">
+          Payment received. You&apos;re all set for <strong>{formatBookingSlot(b.date, b.time)}</strong>.
+        </p>
+      );
+
+    case "completed":
+      return <p className="rounded-lg bg-emerald-50 px-3 py-2.5 text-xs text-emerald-900">Done. Thanks for choosing us!</p>;
+
+    case "declined":
+    case "cancelled":
+      return (
+        <div className="space-y-2">
+          <p className="rounded-lg bg-stone-100 px-3 py-2.5 text-xs text-stone-700">
+            {b.status === "declined"
+              ? "We couldn't take this booking. You haven't been charged."
+              : b.cancelReason === "expired"
+                ? "Cancelled automatically: we didn't receive payment before the booking date passed."
+                : b.cancelReason === "declined_reschedule"
+                  ? "Cancelled: you declined the new date."
+                  : "We had to cancel this booking."}
+            {b.status === "cancelled" && b.paymentStatus === "paid" && " As you'd already paid, we'll refund you."}
+          </p>
+          {note}
+        </div>
+      );
+  }
 }
 
 /* ────────────────────────────── Addresses ────────────────────────────── */

@@ -181,9 +181,12 @@ function AccountView() {
   const [pending, setPending] = useState(false);
   // Opened from a link (e.g. a support email): start in that section.
   const [section, setSection] = useState<AccountSection | null>(accountTarget?.section ?? null);
-  const [ticketId] = useState(accountTarget?.ticketId);
+  const [ticketId] = useState(accountTarget?.section === "support" ? accountTarget.ticketId : undefined);
+  const [bookingId] = useState(accountTarget?.section === "bookings" ? accountTarget.bookingId : undefined);
   if (!user) return null;
-  if (section) return <AccountSectionView section={section} ticketId={ticketId} onBack={() => setSection(null)} />;
+  if (section) {
+    return <AccountSectionView section={section} ticketId={ticketId} bookingId={bookingId} onBack={() => setSection(null)} />;
+  }
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-4">

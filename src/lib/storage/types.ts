@@ -5,7 +5,7 @@ export type ImageContentType = (typeof IMAGE_CONTENT_TYPES)[number];
 /** 5 MB — plenty for product photos. */
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
-export type UploadFolder = "products" | "collections";
+export type UploadFolder = "products" | "collections" | "services";
 
 /**
  * Instructions the browser follows to upload a file directly to storage

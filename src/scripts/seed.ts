@@ -1,3 +1,4 @@
+import { seedDefaultServices } from "@/lib/default-services";
 import { connectDB } from "@/lib/mongodb";
 import { Collection as CollectionType, DBCollection } from "@/lib/types";
 import Collection from "@/models/Collection";
@@ -54,8 +55,13 @@ async function seedAdmin() {
   console.log(`Admin created: ${name}`);
 }
 
+async function seedServices() {
+  const created = await seedDefaultServices();
+  console.log(created ? `${created} default services created!` : "Default services already added");
+}
+
 async function seedAll() {
-  await Promise.all([seedAdmin(), seedCollections()]);
+  await Promise.all([seedAdmin(), seedCollections(), seedServices()]);
 }
 
 seedAll()

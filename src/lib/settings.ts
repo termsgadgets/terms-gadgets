@@ -11,6 +11,7 @@ type DBStoreSettings = {
   bank?: BankDetails | null;
   freeShippingThreshold?: number | null;
   pickup?: PickupLocation | null;
+  blockedDates?: string[];
 };
 
 /** "4–6 business days" → {4, 6}; "2 days" → {2, 2}; "same day" → {0, 0}. */
@@ -79,5 +80,5 @@ export async function getStoreSettings(): Promise<StoreSettingsType> {
       }
     : null;
 
-  return { delivery, freeShippingThreshold, bank, pickup };
+  return { delivery, freeShippingThreshold, bank, pickup, blockedDates: [...(doc?.blockedDates ?? [])].sort() };
 }

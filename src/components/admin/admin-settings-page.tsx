@@ -3,11 +3,13 @@
 import { changePasswordAction } from "@/app/actions/auth";
 import { updateStoreSettingsAction } from "@/app/actions/settings";
 import { isActionError } from "@/lib/actions";
-import { MAX_DELIVERY_DAYS } from "@/lib/constants";
+import { addDays, formatBookingDate, lagosToday } from "@/lib/booking-dates";
+import { BOOKING_WINDOW_DAYS, MAX_DELIVERY_DAYS } from "@/lib/constants";
 import type { DeliveryOption, StoreSettings } from "@/lib/types";
 import { CURRENCY_SYMBOL, formatDeliveryEta } from "@/lib/utils";
-import { CheckCircle2, KeyRound, Landmark, Loader2, Store, Truck } from "lucide-react";
+import { CalendarX2, CheckCircle2, KeyRound, Landmark, Loader2, Store, Truck, X } from "lucide-react";
 import { startTransition, useActionState, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Calendar } from "../ui/calendar";
 import TextField from "../ui/text-field";
 
 type Result = Awaited<ReturnType<typeof updateStoreSettingsAction>> | null;
@@ -200,6 +202,8 @@ export default function AdminSettingsPage({ settings }: { settings: StoreSetting
             extraProps={{ maxLength: 120, autoComplete: "off", defaultValue: settings.pickup?.hours }}
           />
         </Section>
+
+        <BlockedDatesSection initial={settings.blockedDates} error={error?.path === "blockedDates" ? error.error : undefined} />
       </form>
 
       <ChangePasswordForm />
@@ -366,6 +370,61 @@ function DaySelect({
         ))}
       </select>
     </div>
+  );
+}
+
+/** Days customers can't book services: click days on the calendar to block or unblock them. */
+function BlockedDatesSection({ initial, error }: { initial: string[]; error?: string }) {
+  const today = lagosToday();
+  // Past days no longer matter; they're dropped when the settings are saved.
+  const [blocked, setBlocked] = useState(() => initial.filter((d) => d >= today));
+  const toggle = (date: string) =>
+    setBlocked((days) => (days.includes(date) ? days.filter((d) => d !== date) : [...days, date].sort()));
+
+  return (
+    <Section
+      icon={<CalendarX2 className="size-5" />}
+      title="Booking availability"
+      description="Click the days you're not available for services (holidays, days off). Customers can't pick those days when booking. Click a day again to unblock it."
+    >
+      <div className="flex flex-col gap-6 sm:flex-row sm:items-start">
+        <Calendar
+          selected={blocked}
+          struck={blocked}
+          onSelect={toggle}
+          min={today}
+          max={addDays(today, BOOKING_WINDOW_DAYS)}
+          today={today}
+          className="sm:w-72"
+        />
+        <div className="min-w-0 flex-1">
+          <p className="mb-2 text-sm font-medium">Blocked days ({blocked.length})</p>
+          {blocked.length === 0 ? (
+            <p className="text-sm text-stone-500">None. Customers can book any day up to {BOOKING_WINDOW_DAYS} days ahead.</p>
+          ) : (
+            <ul className="flex flex-wrap gap-1.5">
+              {blocked.map((date) => (
+                <li key={date}>
+                  <button
+                    type="button"
+                    onClick={() => toggle(date)}
+                    aria-label={`Unblock ${formatBookingDate(date)}`}
+                    className="flex items-center gap-1 rounded-full bg-red-50 py-1 pr-2 pl-3 text-xs text-red-700 transition hover:bg-red-100"
+                  >
+                    {formatBookingDate(date)} <X className="size-3" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-3 text-xs text-stone-500">Remember to save the settings after changing these.</p>
+          {error && <p className="mt-2 text-xs text-red-600">{error}</p>}
+        </div>
+      </div>
+      {blocked.map((date) => (
+        <input key={date} type="hidden" name="blockedDates" value={date} />
+      ))}
+    </Section>
   );
 }
 

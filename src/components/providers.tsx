@@ -1,14 +1,14 @@
 "use client";
 
 import { createContext, use, useEffect, useState, type ReactNode } from "react";
-import type { User } from "@/lib/types";
+import type { Service, User } from "@/lib/types";
 import { wishlist } from "@/lib/wishlist-store";
 
-export type ModalName = "auth" | "cart" | "checkout" | "search" | "filters";
+export type ModalName = "auth" | "cart" | "checkout" | "search" | "filters" | "booking";
 export type AuthView = "login" | "register" | "forgot";
 
-/** A place inside the account modal to open, e.g. a support conversation. */
-export type AccountTarget = { section: "support"; ticketId?: string };
+/** A place inside the account modal to open, e.g. a support conversation or a booking. */
+export type AccountTarget = { section: "support"; ticketId?: string } | { section: "bookings"; bookingId?: string };
 
 type OpenOptions = {
   authView?: AuthView;
@@ -16,6 +16,8 @@ type OpenOptions = {
   then?: ModalName;
   /** When opening "auth" for a signed-in user: jump to this part of their account. */
   account?: AccountTarget;
+  /** When opening "booking" (or "auth" then "booking"): the service to book. */
+  service?: Service;
 };
 
 type UIContextValue = {
@@ -30,6 +32,8 @@ type UIContextValue = {
   completeAuth: (user: User) => void;
   /** Where the account modal should open (cleared when the modal closes). */
   accountTarget: AccountTarget | null;
+  /** The service being booked in the "booking" modal. */
+  bookingService: Service | null;
 };
 
 const UIContext = createContext<UIContextValue | null>(null);
@@ -41,6 +45,7 @@ export function Providers({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [afterAuth, setAfterAuth] = useState<ModalName | null>(null);
   const [accountTarget, setAccountTarget] = useState<AccountTarget | null>(null);
+  const [bookingService, setBookingService] = useState<Service | null>(null);
 
   // Saved products follow the signed-in user.
   const userId = user?.id;
@@ -54,11 +59,18 @@ export function Providers({ children }: { children: ReactNode }) {
   useEffect(() => {
     const timer = setTimeout(() => {
       const url = new URL(window.location.href);
+      // Booking emails link to /?booking=<booking id> the same way (Account → Bookings).
       const ticketId = url.searchParams.get("support");
-      if (ticketId === null) return;
+      const bookingId = url.searchParams.get("booking");
+      if (ticketId === null && bookingId === null) return;
       url.searchParams.delete("support");
+      url.searchParams.delete("booking");
       window.history.replaceState(window.history.state, "", url);
-      setAccountTarget({ section: "support", ticketId: ticketId || undefined });
+      setAccountTarget(
+        ticketId !== null
+          ? { section: "support", ticketId: ticketId || undefined }
+          : { section: "bookings", bookingId: bookingId || undefined },
+      );
       setAfterAuth("auth");
       setModal("auth");
     }, 0);
@@ -73,11 +85,13 @@ export function Providers({ children }: { children: ReactNode }) {
       if (opts?.authView) setAuthView(opts.authView);
       setAfterAuth(name === "auth" ? (opts?.then ?? null) : null);
       setAccountTarget(name === "auth" ? (opts?.account ?? null) : null);
+      if (opts?.service) setBookingService(opts.service);
       setModal(name);
     },
     close: () => {
       setAfterAuth(null);
       setAccountTarget(null);
+      setBookingService(null);
       setModal(null);
     },
     user,
@@ -88,6 +102,7 @@ export function Providers({ children }: { children: ReactNode }) {
       setAfterAuth(null);
     },
     accountTarget,
+    bookingService,
   };
 
   return <UIContext value={value}>{children}</UIContext>;

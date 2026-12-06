@@ -1,6 +1,9 @@
 import { ArrowDown } from "lucide-react";
 import type { FilterOption } from "@/lib/types";
 
+/** The hero only lists the first few collections; the product filters still show them all. */
+const MAX_HERO_COLLECTIONS = 5;
+
 type Props = {
   collections: FilterOption[];
   activeCollections: string[];
@@ -35,7 +38,7 @@ export function Hero({ collections, activeCollections, onToggleCollection }: Pro
             Browse by collection
           </p>
           <ul className="divide-y divide-white/10 border-y border-white/10">
-            {collections.map((c, i) => {
+            {collections.slice(0, MAX_HERO_COLLECTIONS).map((c, i) => {
               const active = activeCollections.includes(c.id);
               return (
                 <li key={c.id}>

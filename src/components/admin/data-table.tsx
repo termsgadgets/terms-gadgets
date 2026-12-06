@@ -226,6 +226,12 @@ const PILL_STYLES: Record<string, string> = {
   open: "bg-amber-50 text-amber-700 ring-amber-200",
   answered: "bg-sky-50 text-sky-700 ring-sky-200",
   closed: "bg-stone-100 text-stone-600 ring-stone-200",
+  // Service bookings
+  requested: "bg-amber-50 text-amber-700 ring-amber-200",
+  rescheduled: "bg-violet-50 text-violet-700 ring-violet-200",
+  confirmed: "bg-sky-50 text-sky-700 ring-sky-200",
+  completed: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  declined: "bg-red-50 text-red-700 ring-red-200",
 };
 
 export function StatusPill({ status, label }: { status: string; label?: string }) {

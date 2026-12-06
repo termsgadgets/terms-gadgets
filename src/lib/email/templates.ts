@@ -1,6 +1,7 @@
 import "server-only";
-import type { BankDetails, Order, OrderStatus } from "../types";
-import { addedVat, formatPrice } from "../utils";
+import { formatBookingSlot } from "../booking-dates";
+import type { BankDetails, Booking, Order, OrderStatus, PickupLocation } from "../types";
+import { addedVat, formatPrice, formatServicePrice } from "../utils";
 import type { EmailMessage } from "./index";
 
 /**
@@ -166,6 +167,7 @@ export function orderConfirmationEmail(order: Order, appUrl: string, bank: BankD
       heading: "Thanks for your order",
       body:
         p(`Hi ${esc(name)}, we've received your order <strong>${esc(order.orderNumber)}</strong>. If you haven't already, please transfer the total to the account below, using your order number as the reference. We'll confirm once the payment arrives and email you again when your order is ${isPickup(order) ? "ready to collect" : "on its way"}.`) +
+        referenceNotice(order.orderNumber, "order") +
         transferBlock(order, bank) +
         itemsTable(order) +
         (isPickup(order)
@@ -176,7 +178,7 @@ export function orderConfirmationEmail(order: Order, appUrl: string, bank: BankD
             p(`<span style="color:#7c7c7c;font-size:13px">${esc(order.shippingMethod.name)} delivery</span>`)) +
         `<p style="margin:0">${button(appUrl, "Continue shopping")}</p>`,
     }),
-    text: `Hi ${name},\n\nWe've received your order ${order.orderNumber}.\n\nIf you haven't already, please transfer ${formatPrice(order.total)} to:\nBank: ${bank.bankName}\nAccount number: ${bank.accountNumber}\nAccount name: ${bank.accountName}\nReference: ${order.orderNumber}\n\n${itemsText(order)}\n\n${isPickup(order) ? `${pickupText(order)}\n\nWe'll confirm once the payment arrives and email you again when your order is ready to collect.` : "We'll confirm once the payment arrives and email you again when it ships."}\n${appUrl}`,
+    text: `Hi ${name},\n\nWe've received your order ${order.orderNumber}.\n\n${referenceNoticeText(order.orderNumber, "order")}\n\nIf you haven't already, please transfer ${formatPrice(order.total)} to:\nBank: ${bank.bankName}\nAccount number: ${bank.accountNumber}\nAccount name: ${bank.accountName}\nReference: ${order.orderNumber}\n\n${itemsText(order)}\n\n${isPickup(order) ? `${pickupText(order)}\n\nWe'll confirm once the payment arrives and email you again when your order is ready to collect.` : "We'll confirm once the payment arrives and email you again when it ships."}\n${appUrl}`,
   };
 }
 
@@ -313,4 +315,234 @@ export function supportReplyEmail(ticket: TicketInfo, reply: string, appUrl: str
       closed ? "We've marked this request as resolved. Reply in the conversation to reopen it." : "Reply in the conversation:"
     }\n${link}`,
   };
+}
+
+/* ─────────────────────────────── Bookings ─────────────────────────────── */
+
+/** Bold callout telling the customer to use their ID as the transfer reference. */
+function referenceNotice(id: string, kind: "order" | "booking") {
+  return `<p style="margin:0 0 16px;padding:12px 14px;background:#fff7e6;border:1px solid #f5c36b;border-radius:10px;font-size:14px;line-height:1.5;color:#5c3d00"><strong>Important: use your ${kind} ID <span style="font-size:16px">${esc(id)}</span> as the transfer reference</strong> (narration), so we can match your payment to your ${kind}.</p>`;
+}
+
+const referenceNoticeText = (id: string, kind: "order" | "booking") =>
+  `IMPORTANT: use your ${kind} ID ${id} as the transfer reference (narration), so we can match your payment to your ${kind}.`;
+
+const bookingLink = (booking: Booking, appUrl: string) => `${appUrl}/?booking=${encodeURIComponent(booking.id)}`;
+const bookingFirstName = (booking: Booking) => booking.name.split(/\s+/)[0] || "there";
+
+function locationLines(booking: Booking, office?: PickupLocation) {
+  if (booking.mode === "home" && booking.address) {
+    const a = booking.address;
+    return ["Home service at:", a.address, [a.city, a.region].filter(Boolean).join(", ")];
+  }
+  const loc = office ?? booking.officeLocation;
+  return [
+    "At our office:",
+    ...(loc ? [loc.address, `Phone: ${loc.phone}`, ...(loc.email ? [`Email: ${loc.email}`] : []), ...(loc.hours ? [`Opening hours: ${loc.hours}`] : [])] : []),
+  ];
+}
+
+/** Service, when and where, and (once set) the price breakdown. */
+function bookingSummary(booking: Booking, slot = { date: booking.date, time: booking.time }) {
+  const row = (label: string, value: string, strong = false) =>
+    `<tr><td style="padding:4px 0;font-size:13px;color:#7c7c7c;vertical-align:top">${label}</td><td style="padding:4px 0;font-size:14px;text-align:right;${strong ? "font-weight:700" : ""}">${value}</td></tr>`;
+  const [where, ...lines] = locationLines(booking);
+  const priced = booking.total != null;
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px 0 20px;border-top:1px solid #eee;border-bottom:1px solid #eee;padding:8px 0">
+    ${row("Booking ID", esc(booking.bookingNumber), true)}
+    ${row("Service", esc(booking.service.title))}
+    ${row("When", esc(formatBookingSlot(slot.date, slot.time)))}
+    ${row(where.replace(/:$/, ""), lines.filter(Boolean).map(esc).join("<br>"))}
+    ${
+      priced
+        ? row("Service price", esc(formatPrice(booking.serviceFee ?? 0))) +
+          (booking.mode === "home" ? row("Home visit fee", esc(booking.homeFee ? formatPrice(booking.homeFee) : "Free")) : "") +
+          row("Total", esc(formatPrice(booking.total!)), true)
+        : row("Price", esc(formatServicePrice(booking.service)))
+    }
+  </table>`;
+}
+
+function bookingSummaryText(booking: Booking, slot = { date: booking.date, time: booking.time }) {
+  return [
+    `Booking ID: ${booking.bookingNumber}`,
+    `Service: ${booking.service.title}`,
+    `When: ${formatBookingSlot(slot.date, slot.time)}`,
+    ...locationLines(booking).filter(Boolean),
+    ...(booking.total != null
+      ? [
+          `Service price: ${formatPrice(booking.serviceFee ?? 0)}`,
+          ...(booking.mode === "home" ? [`Home visit fee: ${booking.homeFee ? formatPrice(booking.homeFee) : "Free"}`] : []),
+          `Total: ${formatPrice(booking.total)}`,
+        ]
+      : [`Price: ${formatServicePrice(booking.service)}`]),
+  ].join("\n");
+}
+
+function bookingTransferBlock(booking: Booking, bank: BankDetails) {
+  const row = (label: string, value: string) =>
+    `<tr><td style="padding:3px 0;font-size:13px;color:#7c7c7c">${label}</td><td style="padding:3px 0;font-size:14px;text-align:right;font-weight:600">${esc(value)}</td></tr>`;
+  return (
+    referenceNotice(booking.bookingNumber, "booking") +
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 20px;padding:14px 16px;background:#f7f7f5;border-radius:12px">
+    ${row("Amount", formatPrice(booking.total ?? 0))}
+    ${row("Bank", bank.bankName)}
+    ${row("Account number", bank.accountNumber)}
+    ${row("Account name", bank.accountName)}
+    ${row("Reference", booking.bookingNumber)}
+  </table>`
+  );
+}
+
+const bookingTransferText = (booking: Booking, bank: BankDetails) =>
+  `${referenceNoticeText(booking.bookingNumber, "booking")}\n\nTransfer ${formatPrice(booking.total ?? 0)} to:\nBank: ${bank.bankName}\nAccount number: ${bank.accountNumber}\nAccount name: ${bank.accountName}\nReference: ${booking.bookingNumber}`;
+
+const adminNoteBlock = (booking: Booking) =>
+  booking.adminNote ? quote(booking.adminNote) : "";
+const adminNoteText = (booking: Booking) => (booking.adminNote ? `Note from us:\n${booking.adminNote}\n\n` : "");
+
+/** To the customer: we've got their request. */
+export function bookingReceivedEmail(booking: Booking, appUrl: string): Template {
+  const name = bookingFirstName(booking);
+  return {
+    subject: `Booking request ${booking.bookingNumber} received`,
+    html: layout({
+      preheader: `We've received your booking request for ${booking.service.title}.`,
+      heading: "We've received your booking request",
+      body:
+        p(`Hi ${esc(name)}, thanks for booking <strong>${esc(booking.service.title)}</strong>. We'll check that we're available at the time you chose and email you to confirm.`) +
+        bookingSummary(booking) +
+        p(`<strong>You don't need to pay anything yet.</strong> Once we confirm, we'll send the final price${booking.mode === "home" ? " (including the home visit fee for your location)" : ""} and our bank details.`) +
+        `<p style="margin:0">${button(bookingLink(booking, appUrl), "View your booking")}</p>`,
+    }),
+    text: `Hi ${name},\n\nThanks for booking ${booking.service.title}. We'll check that we're available and email you to confirm.\n\n${bookingSummaryText(booking)}\n\nYou don't need to pay anything yet. Once we confirm, we'll send the final price and our bank details.\n\n${bookingLink(booking, appUrl)}`,
+  };
+}
+
+/** To admins: a new booking request. */
+export function adminNewBookingEmail(booking: Booking, appUrl: string): Template {
+  const link = `${appUrl}/admin/bookings?q=${encodeURIComponent(booking.bookingNumber)}`;
+  return {
+    subject: `New booking ${booking.bookingNumber}: ${booking.service.title}`,
+    html: layout({
+      preheader: `${booking.name} wants ${booking.service.title} on ${formatBookingSlot(booking.date, booking.time)}.`,
+      heading: "New booking request",
+      body:
+        p(`<strong>${esc(booking.name)}</strong> (${esc(booking.email)}, ${esc(booking.phone)}) booked a service. Accept it, propose another date, or decline it.`) +
+        bookingSummary(booking) +
+        (booking.notes ? quote(booking.notes) : "") +
+        `<p style="margin:0">${button(link, "Open booking")}</p>`,
+    }),
+    text: `${booking.name} (${booking.email}, ${booking.phone}) booked a service.\n\n${bookingSummaryText(booking)}${booking.notes ? `\n\nCustomer's note:\n${booking.notes}` : ""}\n\n${link}`,
+  };
+}
+
+/** To admins: the customer approved or declined the new date. */
+export function adminBookingResponseEmail(booking: Booking, appUrl: string, approved: boolean): Template {
+  const link = `${appUrl}/admin/bookings?q=${encodeURIComponent(booking.bookingNumber)}`;
+  const what = approved ? "accepted the new date" : "declined the new date, so the booking was cancelled";
+  return {
+    subject: `${booking.name} ${approved ? "accepted" : "declined"} the new date · ${booking.bookingNumber}`,
+    html: layout({
+      preheader: `${booking.name} ${what}.`,
+      heading: approved ? "New date accepted" : "New date declined",
+      body: p(`<strong>${esc(booking.name)}</strong> ${what}.`) + bookingSummary(booking) + `<p style="margin:0">${button(link, "Open booking")}</p>`,
+    }),
+    text: `${booking.name} ${what}.\n\n${bookingSummaryText(booking)}\n\n${link}`,
+  };
+}
+
+/**
+ * To the customer, after their booking changes: confirmed (with payment details),
+ * new date proposed, declined, paid, completed or cancelled. `null` when nothing is sent.
+ * `bank` is needed for "confirmed" (and a rescheduled, unpaid booking).
+ */
+export function bookingUpdateEmail(booking: Booking, appUrl: string, bank: BankDetails | null): Template | null {
+  const name = bookingFirstName(booking);
+  const link = bookingLink(booking, appUrl);
+  const id = booking.bookingNumber;
+  const slot = formatBookingSlot(booking.date, booking.time);
+
+  const build = (subject: string, heading: string, html: string, text: string): Template => ({
+    subject: `${subject} · ${id}`,
+    html: layout({ preheader: subject, heading, body: html + `<p style="margin:0">${button(link, "View your booking")}</p>` }),
+    text: `Hi ${name},\n\n${text}\n\n${link}`,
+  });
+
+  switch (booking.status) {
+    case "confirmed":
+      return build(
+        "Your booking is confirmed",
+        "Your booking is confirmed",
+        p(`Hi ${esc(name)}, good news — we'll see you on <strong>${esc(slot)}</strong>. To secure it, please transfer the total below <strong>before your booking date</strong>.`) +
+          adminNoteBlock(booking) +
+          bookingSummary(booking) +
+          (bank ? bookingTransferBlock(booking, bank) : "") +
+          p(`<span style="color:#7c7c7c;font-size:13px">If we haven't received your payment by the end of the day after your booking date, the booking is cancelled automatically.</span>`),
+        `Good news — we'll see you on ${slot}. To secure it, please pay the total before your booking date.\n\n${adminNoteText(booking)}${bookingSummaryText(booking)}\n\n${bank ? `${bookingTransferText(booking, bank)}\n\n` : ""}If we haven't received your payment by the end of the day after your booking date, the booking is cancelled automatically.`,
+      );
+
+    case "rescheduled": {
+      const proposed = booking.proposed ?? { date: booking.date, time: booking.time };
+      const newSlot = formatBookingSlot(proposed.date, proposed.time);
+      return build(
+        "We've proposed a new date for your booking",
+        "Can we change the date?",
+        p(`Hi ${esc(name)}, unfortunately we can't make <strong>${esc(slot)}</strong>. Could we do <strong>${esc(newSlot)}</strong> instead?`) +
+          adminNoteBlock(booking) +
+          bookingSummary(booking, proposed) +
+          p(`Please <strong>accept or decline the new date</strong> using the button below.${booking.paymentStatus === "paid" ? " You've already paid, so there's nothing more to pay." : " Once you accept, you can pay any time before the new date."} If you decline, the booking will be cancelled.`),
+        `Unfortunately we can't make ${slot}. Could we do ${newSlot} instead?\n\n${adminNoteText(booking)}${bookingSummaryText(booking, proposed)}\n\nPlease accept or decline the new date here. If you decline, the booking will be cancelled.`,
+      );
+    }
+
+    case "declined":
+      return build(
+        "We can't take your booking",
+        "We can't take this booking",
+        p(`Hi ${esc(name)}, we're sorry — we can't take your booking for <strong>${esc(booking.service.title)}</strong> on ${esc(slot)}.`) +
+          adminNoteBlock(booking) +
+          p("You haven't been charged. You're welcome to book another date."),
+        `We're sorry — we can't take your booking for ${booking.service.title} on ${slot}.\n\n${adminNoteText(booking)}You haven't been charged. You're welcome to book another date.`,
+      );
+
+    case "paid":
+      return build(
+        "Payment received for your booking",
+        "Payment received",
+        p(`Hi ${esc(name)}, we've received your payment. You're all set for <strong>${esc(slot)}</strong>.`) + bookingSummary(booking),
+        `We've received your payment. You're all set for ${slot}.\n\n${bookingSummaryText(booking)}`,
+      );
+
+    case "completed":
+      return build(
+        "Thanks for choosing us",
+        "Service completed",
+        p(`Hi ${esc(name)}, your <strong>${esc(booking.service.title)}</strong> booking is complete. Thank you for choosing ${BRAND}!`),
+        `Your ${booking.service.title} booking is complete. Thank you for choosing ${BRAND}!`,
+      );
+
+    case "cancelled": {
+      const why =
+        booking.cancelReason === "expired"
+          ? "We didn't receive your payment before the booking date passed, so it was cancelled automatically."
+          : booking.cancelReason === "declined_reschedule"
+            ? "This is because you declined the new date we proposed."
+            : "We're sorry we had to cancel it.";
+      const refund = booking.paymentStatus === "paid" ? " As you'd already paid, we'll refund you. Reply to this email if you have any questions." : "";
+      return build(
+        "Your booking was cancelled",
+        "Booking cancelled",
+        p(`Hi ${esc(name)}, your booking for <strong>${esc(booking.service.title)}</strong> on ${esc(slot)} was cancelled. ${esc(why)}${esc(refund)}`) +
+          adminNoteBlock(booking) +
+          p("You're welcome to book again any time."),
+        `Your booking for ${booking.service.title} on ${slot} was cancelled. ${why}${refund}
+
+${adminNoteText(booking)}You're welcome to book again any time.`,
+      );
+    }
+
+    default:
+      return null;
+  }
 }

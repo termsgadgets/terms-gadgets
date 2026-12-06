@@ -10,6 +10,7 @@ import type {
   PriceBounds,
   Product,
   ProductFilters,
+  Service,
   SortOption,
   StoreSettings,
 } from "@/lib/types";
@@ -19,12 +20,14 @@ import { Footer } from "./footer";
 import { Header } from "./header";
 import { Hero } from "./hero";
 import { AuthModal } from "./modals/auth-modal";
+import { BookingModal } from "./modals/booking-modal";
 import { CartModal } from "./modals/cart-modal";
 import { CheckoutModal } from "./modals/checkout-modal";
 import { QuickViewModal } from "./modals/quick-view-modal";
 import { SearchModal } from "./modals/search-modal";
 import { ProductGrid } from "./product-grid";
 import { useUI } from "./providers";
+import { ServicesSection } from "./services-section";
 import { Modal } from "./ui/modal";
 
 const defaultFilters = (bounds: PriceBounds): ProductFilters => ({
@@ -49,9 +52,11 @@ type Props = {
   priceRange: FilterOptions["priceRange"];
   /** Delivery prices/timelines set by the admin. */
   settings: StoreSettings;
+  /** Bookable services (Admin → Services); the section is hidden when there are none. */
+  services: Service[];
 };
 
-export function Shop({ categories, collections, priceRange, settings }: Props) {
+export function Shop({ categories, collections, priceRange, settings, services }: Props) {
   const ui = useUI();
   // Slider bounds come from the catalogue's real min/max price.
   const bounds = useMemo(() => toPriceBounds(priceRange), [priceRange]);
@@ -127,6 +132,7 @@ export function Shop({ categories, collections, priceRange, settings }: Props) {
         query={filters.query}
         onQueryChange={(q) => update({ query: q })}
         freeShippingThreshold={settings.freeShippingThreshold}
+        showServicesLink={services.length > 0}
       />
 
       <main className="flex-1">
@@ -135,6 +141,8 @@ export function Shop({ categories, collections, priceRange, settings }: Props) {
           activeCollections={filters.collections}
           onToggleCollection={toggleCollection}
         />
+
+        {services.length > 0 && <ServicesSection services={services} />}
 
         <section id="shop" className="mx-auto max-w-7xl scroll-mt-16 px-4 py-12 sm:px-6 lg:px-8">
           <div className="flex flex-wrap items-end justify-between gap-4 border-b border-font-light pb-6">
@@ -249,6 +257,7 @@ export function Shop({ categories, collections, priceRange, settings }: Props) {
       />
       <CartModal freeShippingThreshold={settings.freeShippingThreshold} />
       <CheckoutModal settings={settings} />
+      <BookingModal settings={settings} />
       <AuthModal />
     </>
   );

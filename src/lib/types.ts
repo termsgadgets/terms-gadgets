@@ -138,6 +138,8 @@ export type StoreSettings = {
   bank: BankDetails | null;
   /** null until an admin adds a pickup address; store pickup isn't offered without one. */
   pickup: PickupLocation | null;
+  /** Days customers can't book services, as "YYYY-MM-DD" (Lagos time). May include past days. */
+  blockedDates: string[];
 };
 export type OrderStatus = "pending" | "paid" | "processing" | "shipped" | "delivered" | "cancelled";
 export type PaymentStatus = "unpaid" | "paid" | "failed" | "refunded";
@@ -190,6 +192,75 @@ export type Order = {
   total: number;
   status: OrderStatus;
   paymentStatus: PaymentStatus;
+  createdAt: TimeStamp;
+  updatedAt: TimeStamp;
+};
+
+/* ───────────────────────────── Services ───────────────────────────── */
+
+/** Where a service is carried out: at the customer's place, or at our office (the store pickup address). */
+export type ServiceMode = "home" | "office";
+export type ServiceStatus = "active" | "hidden";
+
+export type Service = {
+  id: string;
+  title: string;
+  description: string;
+  /** In naira, shown as is (no VAT markup). With `priceFrom`, the final price is set when a booking is accepted. */
+  price: number;
+  /** Shown as "From ₦X": the real cost depends on the job. */
+  priceFrom: boolean;
+  /** Free text, e.g. "About 1 hour". */
+  duration?: string;
+  mediaUrl?: string;
+  /** Where customers can choose to have it done (at least one). */
+  modes: ServiceMode[];
+  status: ServiceStatus;
+  createdAt: TimeStamp;
+  updatedAt: TimeStamp;
+};
+
+/**
+ * requested → the admin accepts (confirmed), proposes another date (rescheduled) or declines.
+ * rescheduled → the customer approves (confirmed, or paid if they'd already paid) or declines (cancelled).
+ * confirmed → paid (admin confirms the transfer) → completed.
+ * Unpaid bookings are cancelled automatically at the end of the day after the scheduled date.
+ */
+export type BookingStatus = "requested" | "rescheduled" | "confirmed" | "paid" | "completed" | "declined" | "cancelled";
+export type BookingCancelReason = "declined_reschedule" | "expired" | "admin";
+
+export type BookingAddress = { address: string; city: string; region: string };
+
+export type Booking = {
+  id: string;
+  /** Also the bank transfer reference, e.g. "SV-261206-4F2A9C". */
+  bookingNumber: string;
+  userId?: string;
+  email: string;
+  name: string;
+  phone: string;
+  /** Snapshot of the service when it was booked. */
+  service: { id: string; title: string; price: number; priceFrom: boolean; duration?: string };
+  mode: ServiceMode;
+  /** Home service only. */
+  address?: BookingAddress;
+  /** Office visits: the shop's details when the booking was made. */
+  officeLocation?: PickupLocation;
+  /** Scheduled day ("YYYY-MM-DD") and time ("HH:mm"), Lagos time. */
+  date: string;
+  time: string;
+  notes?: string;
+  /** While `rescheduled`: the new day and time the admin proposed. */
+  proposed?: { date: string; time: string };
+  /** Set when the admin accepts or proposes a new date. */
+  serviceFee?: number;
+  homeFee?: number;
+  total?: number;
+  /** The admin's latest note to the customer (e.g. why they declined). */
+  adminNote?: string;
+  status: BookingStatus;
+  paymentStatus: "unpaid" | "paid";
+  cancelReason?: BookingCancelReason;
   createdAt: TimeStamp;
   updatedAt: TimeStamp;
 };
@@ -266,7 +337,9 @@ export type AdminNotificationType =
   | "low_stock"
   | "out_of_stock"
   | "support_ticket"
-  | "support_message";
+  | "support_message"
+  | "booking_request"
+  | "booking_update";
 
 /** An item in the admin notification bell. */
 export type AdminNotificationItem = {
@@ -385,6 +458,18 @@ export type DBOrder = DBDoc & {
   paymentStatus: PaymentStatus;
   inventoryDeducted?: boolean;
 };
+
+export type DBService = DBDoc & Omit<Service, "id" | "createdAt" | "updatedAt">;
+
+export type DBBooking = DBDoc &
+  Omit<Booking, "id" | "userId" | "service" | "createdAt" | "updatedAt"> & {
+    user?: Types.ObjectId;
+    service: Omit<Booking["service"], "id"> & { id: Types.ObjectId };
+    /** When the booking is due ("date" + "time" in Lagos). */
+    scheduledAt: Date;
+    /** Unpaid bookings are cancelled automatically from this moment. */
+    expiresAt: Date;
+  };
 
 export type DBPasswordResetToken = DBDoc & {
   user: Types.ObjectId;

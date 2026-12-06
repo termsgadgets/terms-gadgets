@@ -1,14 +1,15 @@
 "use client";
 
 import Image from "next/image";
-import { Check, ChevronDown, ChevronLeft, CircleCheckBig, Clock, Copy, Landmark, Mail, MapPin, Phone, Store, Truck } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, CircleCheckBig, Landmark, Store, Truck } from "lucide-react";
 import { useEffect, useState } from "react";
 import { getAddressesAction } from "@/app/actions/account";
-import { placeOrderAction } from "@/app/actions/orders";
+import { placeOrderAction, reserveOrderNumberAction } from "@/app/actions/orders";
 import { isActionError } from "@/lib/actions";
 import { cart, useCart } from "@/lib/cart-store";
-import type { BankDetails, CartItem, FulfillmentType, PickupLocation, SavedAddress, ShippingMethodId, StoreSettings } from "@/lib/types";
+import type { CartItem, FulfillmentType, SavedAddress, ShippingMethodId, StoreSettings } from "@/lib/types";
 import { cn, formatPrice, isFreeDelivery, productImage, productPrice } from "@/lib/utils";
+import { ReferenceNotice, ShopLocationDetails, TransferDetails } from "../payment-details";
 import { useUI } from "../providers";
 import { Button, Field } from "../ui/form";
 import { Modal } from "../ui/modal";
@@ -43,6 +44,9 @@ function CheckoutBody({ settings }: { settings: StoreSettings }) {
   const [placing, setPlacing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [order, setOrder] = useState<{ id: string; email: string; total: number; fulfillment: FulfillmentType } | null>(null);
+  // The order ID, reserved before the payment step so it can be shown with the bank details.
+  const [reserved, setReserved] = useState<{ orderNumber: string; token: string } | null>(null);
+  const [reserveFailed, setReserveFailed] = useState(false);
   // Bumped to remount the address fields after picking a saved address.
   const [addressKey, setAddressKey] = useState(0);
   const { bank, pickup } = settings;
@@ -59,6 +63,23 @@ function CheckoutBody({ settings }: { settings: StoreSettings }) {
   // Item prices already include VAT (see customerPrice), so nothing is added on top.
   const total = subtotal + shipping;
 
+  const needsOrderId = current === "Payment" && !!bank && !reserved && !reserveFailed && !order;
+  useEffect(() => {
+    if (!needsOrderId) return;
+    let cancelled = false;
+    reserveOrderNumberAction().then(
+      (result) => {
+        if (cancelled) return;
+        if (isActionError(result)) setReserveFailed(true);
+        else setReserved(result);
+      },
+      () => !cancelled && setReserveFailed(true),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [needsOrderId]);
+
   if (order) {
     return (
       <div className="mx-auto max-w-md px-6 py-12 text-center">
@@ -66,10 +87,16 @@ function CheckoutBody({ settings }: { settings: StoreSettings }) {
         <h3 className="mt-5 font-title text-2xl">Thank you for your order</h3>
         <p className="mt-3 text-sm text-font-light-muted">
           Order <strong className="text-font">{order.id}</strong> has been placed. To complete it, transfer the amount
-          below and use your order number as the reference.
+          below.
         </p>
-        {bank && <TransferDetails bank={bank} amount={order.total} reference={order.id} className="mt-6 text-left" />}
-        {order.fulfillment === "pickup" && pickup && <PickupDetails pickup={pickup} className="mt-4 text-left" />}
+        <ReferenceNotice id={order.id} kind="order" className="mt-6" />
+        {bank && <TransferDetails bank={bank} amount={order.total} reference={order.id} className="mt-4 text-left" />}
+        {order.fulfillment === "pickup" && pickup && (
+          <ShopLocationDetails location={pickup} title="Collecting your order" className="mt-4 text-left">
+            Your order will be ready once we&apos;ve confirmed your payment. Bring your order ID, and reach out to us if you
+            have any questions before you come.
+          </ShopLocationDetails>
+        )}
         <p className="mt-4 text-xs text-font-light-muted">
           We&apos;ve emailed these details to <strong className="text-font">{order.email}</strong>. We&apos;ll confirm
           once your payment arrives
@@ -107,16 +134,19 @@ function CheckoutBody({ settings }: { settings: StoreSettings }) {
     setError(null);
     // Only ids and quantities are sent; the server re-prices everything.
     const orderItems = items.map((i) => ({ productId: i.product.id, variantId: i.variantId, quantity: i.quantity }));
+    const reservation = reserved?.token;
     placeOrderAction(
       isPickup
         ? {
             fulfillment: "pickup",
+            reservation,
             email: merged.email,
             items: orderItems,
             contact: { name: merged.name, phone: merged.phone },
           }
         : {
             fulfillment: "delivery",
+            reservation,
             email: merged.email,
             items: orderItems,
             shippingAddress: {
@@ -271,10 +301,19 @@ function CheckoutBody({ settings }: { settings: StoreSettings }) {
               {bank ? (
                 <>
                   <p className="text-xs text-font-light-muted md:text-sm">
-                    Transfer the total to this account. Once you place your order, use your order number as the
-                    reference. We&apos;ll confirm when the payment arrives.
+                    Transfer the total to this account, then place your order. We&apos;ll confirm when the payment
+                    arrives.
                   </p>
-                  <TransferDetails bank={bank} amount={total} />
+                  {reserved ? (
+                    <ReferenceNotice id={reserved.orderNumber} kind="order" />
+                  ) : reserveFailed ? (
+                    <p className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-950">
+                      Your order ID will appear once you place your order. Use it as the transfer reference.
+                    </p>
+                  ) : (
+                    <div className="h-16 animate-pulse rounded-xl bg-amber-50" aria-label="Getting your order ID" />
+                  )}
+                  <TransferDetails bank={bank} amount={total} reference={reserved?.orderNumber} />
                 </>
               ) : (
                 <p role="alert" className="rounded-lg bg-amber-50 px-3.5 py-2.5 text-sm text-amber-800">
@@ -400,103 +439,8 @@ function FulfillmentOption({
   );
 }
 
-/** Where to collect a pickup order and how to reach the shop (set in Admin → Settings). */
-function PickupDetails({ pickup, className }: { pickup: PickupLocation; className?: string }) {
-  const rows = [
-    { icon: MapPin, label: "Address", value: pickup.address },
-    { icon: Phone, label: "Phone", value: pickup.phone, href: `tel:${pickup.phone.replace(/[^\d+]/g, "")}` },
-    ...(pickup.email ? [{ icon: Mail, label: "Email", value: pickup.email, href: `mailto:${pickup.email}` }] : []),
-    ...(pickup.hours ? [{ icon: Clock, label: "Opening hours", value: pickup.hours }] : []),
-  ];
-
-  return (
-    <section className={cn("rounded-xl border border-font-light p-4 text-sm", className)}>
-      <h4 className="flex items-center gap-2 font-medium">
-        <Store className="size-4" /> Collecting your order
-      </h4>
-      <p className="mt-1 text-xs text-font-light-muted">
-        Your order will be ready once we&apos;ve confirmed your payment. Bring your order number, and reach out to us
-        if you have any questions before you come.
-      </p>
-      <dl className="mt-3 space-y-2">
-        {rows.map(({ icon: Icon, label, value, href }) => (
-          <div key={label} className="flex items-start gap-2.5">
-            <Icon className="mt-0.5 size-4 shrink-0 text-font-light-muted" aria-hidden />
-            <dt className="sr-only">{label}</dt>
-            <dd className="min-w-0 break-words">
-              {href ? (
-                <a href={href} className="text-secondary hover:underline">
-                  {value}
-                </a>
-              ) : (
-                value
-              )}
-            </dd>
-          </div>
-        ))}
-      </dl>
-    </section>
-  );
-}
-
-/** The admin's bank account plus the amount to send, each with a copy button. */
-function TransferDetails({
-  bank,
-  amount,
-  reference,
-  className,
-}: {
-  bank: BankDetails;
-  amount: number;
-  reference?: string;
-  className?: string;
-}) {
-  const rows: { label: string; value: string; copy?: string; strong?: boolean }[] = [
-    { label: "Amount", value: formatPrice(amount), copy: String(amount), strong: true },
-    { label: "Bank", value: bank.bankName },
-    { label: "Account number", value: bank.accountNumber, copy: bank.accountNumber, strong: true },
-    { label: "Account name", value: bank.accountName },
-    ...(reference ? [{ label: "Reference", value: reference, copy: reference, strong: true }] : []),
-  ];
-
-  return (
-    <dl className={cn("divide-y divide-font-light rounded-xl border border-font-light bg-font-light/20 text-sm", className)}>
-      {rows.map((row) => (
-        <div key={row.label} className="flex items-center gap-2 px-3 py-2 sm:gap-3 sm:px-4 sm:py-2.5">
-          <dt className="w-24 shrink-0 text-xs text-font-light-muted sm:w-32 sm:text-sm">{row.label}</dt>
-          <dd className={cn("min-w-0 flex-1 break-words", row.strong && "font-semibold tabular-nums")}>{row.value}</dd>
-          {row.copy && <CopyButton value={row.copy} label={row.label} />}
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-function CopyButton({ value, label }: { value: string; label: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <button
-      type="button"
-      onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(value);
-          setCopied(true);
-          setTimeout(() => setCopied(false), 2000);
-        } catch {
-          /* clipboard blocked: the value is still visible to copy by hand */
-        }
-      }}
-      aria-label={`Copy ${label.toLowerCase()}`}
-      className="flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-xs text-secondary transition hover:bg-font-light/50"
-    >
-      {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-      {copied ? "Copied" : "Copy"}
-    </button>
-  );
-}
-
 /** Chips for the customer's saved addresses (Account → Addresses); picking one fills the form. */
-function SavedAddressPicker({ onPick }: { onPick: (address: SavedAddress) => void }) {
+export function SavedAddressPicker({ onPick }: { onPick: (address: SavedAddress) => void }) {
   const [addresses, setAddresses] = useState<SavedAddress[]>([]);
   const [picked, setPicked] = useState<string | null>(null);
 
