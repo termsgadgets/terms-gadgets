@@ -17,7 +17,7 @@ export const metadata: Metadata = {
 };
 
 /** CAC's public company search, where anyone can look the business up. */
-const CAC_SEARCH_URL = "https://search.cac.gov.ng/home";
+const CAC_SEARCH_URL = "https://icrp.cac.gov.ng/public-search";
 
 export default function AboutPage() {
   return (
