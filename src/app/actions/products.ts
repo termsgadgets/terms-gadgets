@@ -6,11 +6,13 @@ import { connectDB } from "@/lib/mongodb";
 import { getStoreProducts, searchStoreProducts } from "@/lib/product";
 import { sanitizeDescription } from "@/lib/sanitize";
 import { isStorageUrl } from "@/lib/storage";
+import { deleteUnusedImages } from "@/lib/storage/cleanup";
 import type { DBCollection, DBProduct, Product, ProductFilters, ProductPage, ProductStatus } from "@/lib/types";
 import {
   createProductSchema,
   type CreateProductInput,
   cursorSchema,
+  draftProductSchema,
   parseBody,
   productFiltersSchema,
   searchQuerySchema,
@@ -20,6 +22,7 @@ import Order from "@/models/Order";
 import ProductModel from "@/models/Product";
 import { isValidObjectId } from "mongoose";
 import { updateTag } from "next/cache";
+import { after } from "next/server";
 
 /**
  * Storefront product grid (replaces `api.getProducts`).
@@ -79,8 +82,8 @@ async function isAdmin() {
  * Form fields: `title`, `description` (editor HTML), `category`, `price`,
  * `inventory`, `status`, `collections` (repeated slugs), `images` (JSON array
  * of uploaded gallery URLs, first = cover), `variants` (JSON:
- * `[{ id?, mediaUrl, label, price? }]`, mediaUrl from `uploadImage()`), and the
- * submit button's `intent` ("draft" forces status = draft).
+ * `[{ id?, mediaUrl, label, price? }]`, mediaUrl from `uploadImage()`).
+ * Drafts only need a title; active and inactive products need everything.
  */
 function readProductForm(formData: FormData): CreateProductInput | ActionError {
   let variants: unknown;
@@ -96,18 +99,27 @@ function readProductForm(formData: FormData): CreateProductInput | ActionError {
     return sendError("The product images couldn't be read. Please try again.", "images");
   }
 
-  const isDraft = formData.get("intent") === "draft";
-  const input = parseBody(createProductSchema, {
+  const status = String(formData.get("status") || "draft");
+  const isDraft = status === "draft";
+  // Drafts treat blank fields as "not set yet" rather than missing.
+  const field = (name: string) => {
+    const value = String(formData.get(name) ?? "").trim();
+    return isDraft && !value ? undefined : value;
+  };
+  const fields = {
     title: String(formData.get("title") ?? ""),
     description: String(formData.get("description") ?? ""),
-    category: String(formData.get("category") ?? ""),
-    price: String(formData.get("price") ?? ""),
-    inventory: String(formData.get("inventory") ?? ""),
-    status: isDraft ? "draft" : String(formData.get("status") || "draft"),
+    category: field("category"),
+    price: field("price"),
+    inventory: field("inventory"),
+    status,
     collections: formData.getAll("collections").map(String).filter(Boolean),
     images,
     variants,
-  });
+  };
+  const input: CreateProductInput | ActionError = isDraft
+    ? parseBody(draftProductSchema, fields)
+    : parseBody(createProductSchema, fields);
   if ("error" in input) return input;
 
   // Drafts may be saved without images; anything shoppers can see needs one.
@@ -137,6 +149,7 @@ async function toProductFields(input: CreateProductInput, existingVariantIds: Se
   return {
     title: input.title,
     description: sanitizeDescription(input.description),
+    // Undefined on drafts saved without them (left out on create, unset on update).
     category: input.category,
     price: input.price,
     inventory: input.inventory,
@@ -186,11 +199,27 @@ export async function updateProductAction(prevState: unknown, formData: FormData
 
   try {
     await connectDB();
-    const existing = await ProductModel.findById(id).select("variants._id").lean<Pick<DBProduct, "variants">>();
+    const existing = await ProductModel.findById(id)
+      .select("images variants")
+      .lean<Pick<DBProduct, "images" | "variants">>();
     if (!existing) return sendError("This product no longer exists.");
 
     const variantIds = new Set(existing.variants.map((v) => v._id.toString()));
-    await ProductModel.updateOne({ _id: id }, { $set: await toProductFields(input, variantIds) }, { runValidators: true });
+    const fields = await toProductFields(input, variantIds);
+    const $unset = Object.fromEntries(
+      (["category", "price", "inventory"] as const).filter((k) => fields[k] === undefined).map((k) => [k, 1]),
+    );
+    const $set = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
+    await ProductModel.updateOne(
+      { _id: id },
+      { $set, ...(Object.keys($unset).length && { $unset }) },
+      { runValidators: true },
+    );
+
+    // Photos removed or replaced in this edit are deleted from storage.
+    const kept = new Set([...fields.images, ...fields.variants.map((v) => v.mediaUrl)]);
+    const removed = [...(existing.images ?? []), ...existing.variants.map((v) => v.mediaUrl)].filter((u) => !kept.has(u));
+    if (removed.length) after(() => deleteUnusedImages(removed));
 
     updateTag("products");
     return { success: true, product: { id, title: input.title, status: input.status } };
@@ -222,10 +251,13 @@ export async function deleteProductAction(productId: string): Promise<{ success:
       );
     }
 
-    const deleted = await ProductModel.findByIdAndDelete(productId);
+    const deleted = await ProductModel.findByIdAndDelete(productId).lean<DBProduct>();
     if (!deleted) return sendError("This product no longer exists.");
 
-    // Past orders keep their own copy of the title, image and price.
+    // Its photos go too, unless a past order (or another record) still shows them.
+    after(() => deleteUnusedImages([...(deleted.images ?? []), ...deleted.variants.map((v) => v.mediaUrl)]));
+
+    // Past orders keep their own copy of the title, image link and price.
     updateTag("products");
     return { success: true };
   } catch (error) {

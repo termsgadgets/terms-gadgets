@@ -4,10 +4,12 @@ import { sendError, type ActionError } from "@/lib/actions";
 import { verifyUser } from "@/lib/auth";
 import { connectDB } from "@/lib/mongodb";
 import { isStorageUrl } from "@/lib/storage";
+import { deleteUnusedImages } from "@/lib/storage/cleanup";
 import { parseBody, serviceSchema, type ServiceInput } from "@/lib/validation";
 import Service from "@/models/Service";
 import { isValidObjectId } from "mongoose";
 import { updateTag } from "next/cache";
+import { after } from "next/server";
 
 async function requireAdmin() {
   const session = await verifyUser(true);
@@ -78,6 +80,9 @@ export async function updateServiceAction(
     const $unset: Record<string, 1> = {};
     if (!duration) $unset.duration = 1;
     if (!mediaUrl) $unset.mediaUrl = 1;
+    const existing = await Service.findById(id).select("mediaUrl").lean<{ mediaUrl?: string }>();
+    if (!existing) return sendError("This service no longer exists.");
+
     const result = await Service.updateOne(
       { _id: id },
       {
@@ -87,6 +92,12 @@ export async function updateServiceAction(
       { runValidators: true },
     );
     if (result.matchedCount === 0) return sendError("This service no longer exists.");
+
+    // A removed or replaced image is deleted from storage.
+    if (existing.mediaUrl && existing.mediaUrl !== mediaUrl) {
+      const old = existing.mediaUrl;
+      after(() => deleteUnusedImages([old]));
+    }
 
     updateTag("services");
     return { success: true, service: { id, title: input.title } };
@@ -103,8 +114,9 @@ export async function deleteServiceAction(serviceId: string): Promise<{ success:
 
   try {
     await connectDB();
-    const deleted = await Service.findByIdAndDelete(serviceId).lean();
+    const deleted = await Service.findByIdAndDelete(serviceId).lean<{ mediaUrl?: string }>();
     if (!deleted) return sendError("Service not found.");
+    if (deleted.mediaUrl) after(() => deleteUnusedImages([deleted.mediaUrl]));
     updateTag("services");
     return { success: true };
   } catch (error) {

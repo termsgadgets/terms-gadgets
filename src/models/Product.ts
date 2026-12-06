@@ -17,9 +17,11 @@ const productSchema = new Schema<DBProduct>({
   title: { type: String, required: true },
   // Sanitized HTML from the admin rich-text editor (tags count towards the limit).
   description: { type: String, maxlength: 20_000, default: "" },
-  price: { type: Number, required: true },
-  category: { type: String, enum: PRODUCT_CATEGORY_IDS, required: true },
-  inventory: { type: Number, required: true },
+  // Required for active/inactive products; drafts may leave them out
+  // (checked in the product actions, see draftProductSchema).
+  price: { type: Number },
+  category: { type: String, enum: PRODUCT_CATEGORY_IDS },
+  inventory: { type: Number },
   collections: [collectionSchema],
   // Product photos not tied to an option (gallery). The first one is the cover.
   images: { type: [String], default: [] },

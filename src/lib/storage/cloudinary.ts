@@ -49,6 +49,31 @@ export function cloudinaryUrlPrefix() {
   return cloudName ? `https://res.cloudinary.com/${cloudName}/` : null;
 }
 
+/**
+ * Public ID of an uploaded image, from its delivery URL:
+ * `https://res.cloudinary.com/<cloud>/image/upload/v123/<folder>/<name>.jpg` → `<folder>/<name>`.
+ */
+function publicIdFromUrl(url: string) {
+  const match = /\/image\/upload\/(?:v\d+\/)?(.+?)(?:\.[a-z0-9]+)?$/i.exec(new URL(url).pathname);
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
+/** Deletes an uploaded image. Missing images count as deleted. */
+export async function deleteCloudinaryImage(url: string) {
+  const publicId = publicIdFromUrl(url);
+  if (!publicId) throw new Error(`Not a Cloudinary upload URL: ${url}`);
+
+  const { cloudName, apiKey, apiSecret } = getConfig();
+  const signed = { invalidate: "true", public_id: publicId, timestamp: String(Math.floor(Date.now() / 1000)) };
+  const body = new URLSearchParams({ ...signed, api_key: apiKey, signature: sign(signed, apiSecret) });
+
+  const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/destroy`, { method: "POST", body });
+  const json = (await res.json().catch(() => null)) as { result?: string; error?: { message?: string } } | null;
+  if (!res.ok || (json?.result !== "ok" && json?.result !== "not found")) {
+    throw new Error(`Cloudinary couldn't delete ${publicId}: ${json?.error?.message ?? json?.result ?? res.status}`);
+  }
+}
+
 export const cloudinaryStorage: StorageProvider = {
   name: "cloudinary",
 

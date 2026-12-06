@@ -1,6 +1,6 @@
 import "server-only";
-import { cloudinaryStorage, cloudinaryUrlPrefix } from "./cloudinary";
-import { r2Storage, r2UrlPrefix } from "./r2";
+import { cloudinaryStorage, cloudinaryUrlPrefix, deleteCloudinaryImage } from "./cloudinary";
+import { deleteR2Image, r2Storage, r2UrlPrefix } from "./r2";
 import type { StorageProvider } from "./types";
 
 export * from "./types";
@@ -27,4 +27,17 @@ export function getStorage(): StorageProvider {
  */
 export function isStorageUrl(url: string) {
   return [cloudinaryUrlPrefix(), r2UrlPrefix()].some((prefix) => prefix && url.startsWith(prefix));
+}
+
+/**
+ * Deletes one uploaded image from whichever storage it lives in (it may have
+ * been uploaded before a provider switch). URLs that aren't ours are ignored.
+ * Use `deleteUnusedImages()` from `@/lib/storage/cleanup` instead, which first
+ * checks that nothing still shows the image.
+ */
+export async function deleteStoredImage(url: string) {
+  const cloudinary = cloudinaryUrlPrefix();
+  const r2 = r2UrlPrefix();
+  if (cloudinary && url.startsWith(cloudinary)) return deleteCloudinaryImage(url);
+  if (r2 && url.startsWith(r2)) return deleteR2Image(url);
 }

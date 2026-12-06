@@ -4,11 +4,13 @@ import { sendError, type ActionError } from "@/lib/actions";
 import { verifyUser } from "@/lib/auth";
 import { connectDB } from "@/lib/mongodb";
 import { isStorageUrl } from "@/lib/storage";
+import { deleteUnusedImages } from "@/lib/storage/cleanup";
 import { createCollectionSchema, parseBody } from "@/lib/validation";
 import Collection from "@/models/Collection";
 import Product from "@/models/Product";
 import { isValidObjectId } from "mongoose";
 import { updateTag } from "next/cache";
+import { after } from "next/server";
 
 async function requireAdmin() {
   const session = await verifyUser(true);
@@ -84,7 +86,7 @@ export async function updateCollectionAction(
 
   try {
     await connectDB();
-    const existing = await Collection.findById(id).lean<{ label: string; slug: string }>();
+    const existing = await Collection.findById(id).lean<{ label: string; slug: string; mediaUrl?: string }>();
     if (!existing) return sendError("This collection no longer exists.");
 
     if (input.slug !== existing.slug && (await Collection.exists({ slug: input.slug, _id: { $ne: id } }))) {
@@ -97,6 +99,12 @@ export async function updateCollectionAction(
         ? { $set: { label: input.label, slug: input.slug, mediaUrl: input.mediaUrl } }
         : { $set: { label: input.label, slug: input.slug }, $unset: { mediaUrl: 1 } },
     );
+
+    // A removed or replaced image is deleted from storage.
+    if (existing.mediaUrl && existing.mediaUrl !== input.mediaUrl) {
+      const old = existing.mediaUrl;
+      after(() => deleteUnusedImages([old]));
+    }
 
     const renamed = input.label !== existing.label || input.slug !== existing.slug;
     if (renamed) {
@@ -127,10 +135,11 @@ export async function deleteCollectionAction(collectionId: string): Promise<{ su
 
   try {
     await connectDB();
-    const deleted = await Collection.findByIdAndDelete(collectionId).lean<{ slug: string }>();
+    const deleted = await Collection.findByIdAndDelete(collectionId).lean<{ slug: string; mediaUrl?: string }>();
     if (!deleted) return sendError("Collection not found.");
 
     await Product.updateMany({ "collections.slug": deleted.slug }, { $pull: { collections: { slug: deleted.slug } } });
+    if (deleted.mediaUrl) after(() => deleteUnusedImages([deleted.mediaUrl]));
 
     updateTag("collections");
     updateTag("products");

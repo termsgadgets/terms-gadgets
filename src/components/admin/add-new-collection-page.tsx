@@ -2,6 +2,7 @@
 
 import { createCollectionAction, updateCollectionAction } from "@/app/actions/collections";
 import { isActionError } from "@/lib/actions";
+import { useResetOnLeave, useUploadTracker, type UploadTracker } from "@/lib/use-upload-tracker";
 import type { AdminCollection } from "@/lib/collection";
 import { CheckCircle2, Loader2 } from "lucide-react";
 import Link from "next/link";
@@ -33,11 +34,21 @@ const cleanSlugInput = (value: string) =>
 /* ─────────────────────────────── Create ─────────────────────────────── */
 
 export default function AddNewCollectionPage() {
+  const uploads = useUploadTracker();
+  // Empty again whenever the admin leaves (an image uploaded but not saved is deleted).
+  const { resetKey } = useResetOnLeave(uploads);
+  return <NewCollectionEditor key={resetKey} uploads={uploads} />;
+}
+
+function NewCollectionEditor({ uploads }: { uploads: UploadTracker }) {
   const [formKey, setFormKey] = useState(0);
   const [state, dispatch, pending] = useActionState<Result, FormData>(async (prev, formData) => {
     try {
       const result = await createCollectionAction(prev, formData);
-      if (!isActionError(result)) setFormKey((k) => k + 1);
+      if (!isActionError(result)) {
+        uploads.commit();
+        setFormKey((k) => k + 1);
+      }
       return result;
     } catch {
       return { error: "The collection couldn't be saved. Please check your connection and try again." };
@@ -54,6 +65,7 @@ export default function AddNewCollectionPage() {
 
       <CollectionForm
         key={formKey}
+        uploads={uploads}
         pending={pending}
         error={error}
         onSubmit={(formData) => startTransition(() => dispatch(formData))}
@@ -65,9 +77,18 @@ export default function AddNewCollectionPage() {
 /* ──────────────────────────────── Edit ──────────────────────────────── */
 
 export function EditCollectionPage({ collection }: { collection: AdminCollection }) {
+  const uploads = useUploadTracker();
+  // Leaving without saving drops the changes (and deletes an image uploaded meanwhile).
+  const { resetKey } = useResetOnLeave(uploads);
+  return <CollectionEditor key={resetKey} collection={collection} uploads={uploads} />;
+}
+
+function CollectionEditor({ collection, uploads }: { collection: AdminCollection; uploads: UploadTracker }) {
   const [state, dispatch, pending] = useActionState<Result, FormData>(async (prev, formData) => {
     try {
-      return await updateCollectionAction(prev, formData);
+      const result = await updateCollectionAction(prev, formData);
+      if (!isActionError(result)) uploads.commit();
+      return result;
     } catch {
       return { error: "The changes couldn't be saved. Please check your connection and try again." };
     }
@@ -92,6 +113,7 @@ export function EditCollectionPage({ collection }: { collection: AdminCollection
 
       <CollectionForm
         collection={collection}
+        uploads={uploads}
         pending={pending}
         error={error}
         onSubmit={(formData) => startTransition(() => dispatch(formData))}
@@ -127,12 +149,14 @@ function ErrorBanner({ message }: { message: string }) {
 
 function CollectionForm({
   collection,
+  uploads,
   pending,
   error,
   onSubmit,
 }: {
   /** Present when editing: pre-fills the form. */
   collection?: AdminCollection;
+  uploads: UploadTracker;
   pending: boolean;
   error: { error: string; path?: string } | null;
   onSubmit: (formData: FormData) => void;
@@ -143,6 +167,7 @@ function CollectionForm({
   // When editing, the slug is already chosen: don't regenerate it from the name.
   const [slugEdited, setSlugEdited] = useState(editing);
   const [mediaUrl, setMediaUrl] = useState(collection?.mediaUrl ?? "");
+  const [uploadGeneration] = useState(uploads.generation);
   const [uploading, setUploading] = useState(false);
   const fieldError = (path: string) => (error?.path === path ? error.error : undefined);
   const busy = pending || uploading;
@@ -182,7 +207,12 @@ function CollectionForm({
           <ImageUpload
             folder="collections"
             value={mediaUrl}
-            onChange={setMediaUrl}
+onChange={(url) => {
+              // A replaced or removed upload that was never saved is deleted from storage.
+              if (url) uploads.add(url, uploadGeneration);
+              if (url !== mediaUrl) uploads.release(mediaUrl);
+              setMediaUrl(url);
+            }}
             onUploadingChange={setUploading}
             label="Optional"
           />

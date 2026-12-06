@@ -25,12 +25,15 @@ export type Product = {
   id: string;
   title: string;
   description: string;
+  /** 0 only on drafts saved without a price. */
   price: number;
   /** Gallery photos, independent of options. The first one is the cover. */
   images: string[];
   /** Each option has exactly one photo of its own. */
   variants: ProductVariant[];
-  category: ProductCategory;
+  /** null only on drafts saved without a category. */
+  category: ProductCategory | null;
+  /** 0 on drafts saved without a stock count. */
   inventory: number;
   collections: ProductCollectionRef[];
   status: ProductStatus;
@@ -421,9 +424,10 @@ export type DBUser = DBDoc & {
 export type DBProduct = DBDoc & {
   title: string;
   description: string;
-  price: number;
-  category: ProductCategory;
-  inventory: number;
+  /** Price, category and inventory may be missing on drafts. */
+  price?: number;
+  category?: ProductCategory;
+  inventory?: number;
   status: ProductStatus;
   collections: (ProductCollectionRef & { _id?: Types.ObjectId })[];
   /** Missing on products created before galleries existed. */

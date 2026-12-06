@@ -19,7 +19,7 @@ import { DataTable, EmptyState, StatusPill, StatusTabs, TablePagination, useUrlP
 const features = tableFeatures({ rowPaginationFeature });
 const column = createColumnHelper<typeof features, Product>();
 
-const categoryName = (id: string) => PRODUCT_CATEGORIES.find((c) => c.id === id)?.name ?? id;
+const categoryName = (id: string | null) => (id ? (PRODUCT_CATEGORIES.find((c) => c.id === id)?.name ?? id) : "—");
 const dateFormat = new Intl.DateTimeFormat("en-NG", { day: "numeric", month: "short", year: "numeric" });
 
 const columns = column.columns([
@@ -71,7 +71,10 @@ const columns = column.columns([
   }),
   column.accessor("price", {
     header: "Price",
-    cell: ({ getValue }) => <span className="font-medium whitespace-nowrap tabular-nums">{formatPrice(getValue())}</span>,
+    // 0 = a draft saved without a price.
+    cell: ({ getValue }) => (
+      <span className="font-medium whitespace-nowrap tabular-nums">{getValue() > 0 ? formatPrice(getValue()) : "—"}</span>
+    ),
   }),
   column.accessor("createdAt", {
     header: "Added",

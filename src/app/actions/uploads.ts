@@ -2,9 +2,11 @@
 
 import { sendError, type ActionError } from "@/lib/actions";
 import { verifyUser } from "@/lib/auth";
+import { deleteUnusedImages } from "@/lib/storage/cleanup";
 import { getStorage, IMAGE_CONTENT_TYPES, MAX_IMAGE_BYTES, type UploadTarget } from "@/lib/storage";
 import type { UploadFolder } from "@/lib/storage/types";
 import { parseBody } from "@/lib/validation";
+import { after } from "next/server";
 import { z } from "zod";
 
 const createUploadSchema = z.object({
@@ -41,4 +43,23 @@ export async function createImageUploadAction(input: {
     const detail = process.env.NODE_ENV === "development" && error instanceof Error ? ` (${error.message})` : "";
     return sendError(`Image uploads aren't available right now${detail}.`);
   }
+}
+
+const discardSchema = z.array(z.string().max(2000)).max(50);
+
+/**
+ * Admin: deletes images that were uploaded in a form but then removed,
+ * replaced or cleared before saving. Images still used by any record are kept,
+ * so this can't remove anything that's live (see `deleteUnusedImages`).
+ */
+export async function discardUploadsAction(urls: string[]): Promise<{ success: true } | ActionError> {
+  const session = await verifyUser(true);
+  if (!session || session.role !== "admin") return sendError("You don't have permission to delete images.");
+
+  const parsed = parseBody(discardSchema, urls);
+  if ("error" in parsed) return parsed;
+
+  // Runs after the response, so leaving or clearing a form is never held up.
+  after(() => deleteUnusedImages(parsed));
+  return { success: true };
 }

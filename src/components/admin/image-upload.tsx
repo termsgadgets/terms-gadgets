@@ -15,6 +15,8 @@ type Props = {
   /** Reports upload start/finish so forms can block saving meanwhile. */
   onUploadingChange?: (uploading: boolean) => void;
   label?: string;
+  /** Accessible name of the remove button. */
+  removeLabel?: string;
   className?: string;
 };
 
@@ -24,7 +26,7 @@ const ACCEPT = "image/jpeg,image/png,image/webp,image/avif";
  * Click or drop an image to upload it straight to storage (Cloudinary in
  * development, R2 in production). Shows a local preview while uploading.
  */
-export default function ImageUpload({ value, onChange, folder, onUploadingChange, label = "Upload image", className }: Props) {
+export default function ImageUpload({ value, onChange, folder, onUploadingChange, label = "Upload image", removeLabel = "Remove image", className }: Props) {
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -110,10 +112,12 @@ export default function ImageUpload({ value, onChange, folder, onUploadingChange
           <button
             type="button"
             onClick={() => onChange("")}
-            aria-label="Remove image"
-            className="absolute top-1 right-1 grid size-6 place-content-center rounded-full bg-background/90 text-stone-600 opacity-0 shadow transition group-hover:opacity-100 focus-visible:opacity-100"
+            aria-label={removeLabel}
+            title={removeLabel}
+            // Always visible (not only on hover), so photos can be removed on touch screens too.
+            className="absolute top-1.5 right-1.5 grid size-7 place-content-center rounded-full bg-background/95 text-stone-700 shadow-md ring-1 ring-black/5 transition hover:bg-red-50 hover:text-red-600"
           >
-            <X size={14} />
+            <X size={15} />
           </button>
         )}
 

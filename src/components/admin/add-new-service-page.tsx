@@ -2,6 +2,7 @@
 
 import { createServiceAction, updateServiceAction } from "@/app/actions/services";
 import { isActionError } from "@/lib/actions";
+import { useResetOnLeave, useUploadTracker, type UploadTracker } from "@/lib/use-upload-tracker";
 import { SERVICE_MODE_LABELS, SERVICE_MODES } from "@/lib/constants";
 import type { Service, ServiceMode } from "@/lib/types";
 import { CURRENCY_SYMBOL, cn } from "@/lib/utils";
@@ -21,11 +22,21 @@ const MODE_HINTS: Record<ServiceMode, string> = {
 /* ─────────────────────────────── Create ─────────────────────────────── */
 
 export default function AddNewServicePage() {
+  const uploads = useUploadTracker();
+  // Empty again whenever the admin leaves (an image uploaded but not saved is deleted).
+  const { resetKey } = useResetOnLeave(uploads);
+  return <NewServiceEditor key={resetKey} uploads={uploads} />;
+}
+
+function NewServiceEditor({ uploads }: { uploads: UploadTracker }) {
   const [formKey, setFormKey] = useState(0);
   const [state, dispatch, pending] = useActionState<Result, FormData>(async (prev, formData) => {
     try {
       const result = await createServiceAction(prev, formData);
-      if (!isActionError(result)) setFormKey((k) => k + 1);
+      if (!isActionError(result)) {
+        uploads.commit();
+        setFormKey((k) => k + 1);
+      }
       return result;
     } catch {
       return { error: "The service couldn't be saved. Please check your connection and try again." };
@@ -44,7 +55,7 @@ export default function AddNewServicePage() {
       )}
       {error && !error.path && <ErrorBanner message={error.error} />}
 
-      <ServiceForm key={formKey} pending={pending} error={error} onSubmit={(formData) => startTransition(() => dispatch(formData))} />
+      <ServiceForm key={formKey} uploads={uploads} pending={pending} error={error} onSubmit={(formData) => startTransition(() => dispatch(formData))} />
     </div>
   );
 }
@@ -52,9 +63,18 @@ export default function AddNewServicePage() {
 /* ──────────────────────────────── Edit ──────────────────────────────── */
 
 export function EditServicePage({ service }: { service: Service }) {
+  const uploads = useUploadTracker();
+  // Leaving without saving drops the changes (and deletes an image uploaded meanwhile).
+  const { resetKey } = useResetOnLeave(uploads);
+  return <ServiceEditor key={resetKey} service={service} uploads={uploads} />;
+}
+
+function ServiceEditor({ service, uploads }: { service: Service; uploads: UploadTracker }) {
   const [state, dispatch, pending] = useActionState<Result, FormData>(async (prev, formData) => {
     try {
-      return await updateServiceAction(prev, formData);
+      const result = await updateServiceAction(prev, formData);
+      if (!isActionError(result)) uploads.commit();
+      return result;
     } catch {
       return { error: "The changes couldn't be saved. Please check your connection and try again." };
     }
@@ -73,7 +93,7 @@ export function EditServicePage({ service }: { service: Service }) {
       )}
       {error && !error.path && <ErrorBanner message={error.error} />}
 
-      <ServiceForm service={service} pending={pending} error={error} onSubmit={(formData) => startTransition(() => dispatch(formData))} />
+      <ServiceForm service={service} uploads={uploads} pending={pending} error={error} onSubmit={(formData) => startTransition(() => dispatch(formData))} />
     </div>
   );
 }
@@ -105,18 +125,21 @@ function ErrorBanner({ message }: { message: string }) {
 
 function ServiceForm({
   service,
+  uploads,
   pending,
   error,
   onSubmit,
 }: {
   /** Present when editing: pre-fills the form. */
   service?: Service;
+  uploads: UploadTracker;
   pending: boolean;
   error: { error: string; path?: string } | null;
   onSubmit: (formData: FormData) => void;
 }) {
   const editing = !!service;
   const [mediaUrl, setMediaUrl] = useState(service?.mediaUrl ?? "");
+  const [uploadGeneration] = useState(uploads.generation);
   const [uploading, setUploading] = useState(false);
   const fieldError = (path: string) => (error?.path === path ? error.error : undefined);
   const busy = pending || uploading;
@@ -150,7 +173,18 @@ function ServiceForm({
       <section className="mt-6 flex flex-col gap-5 rounded-2xl border border-stone-200 bg-background p-5 shadow-sm sm:flex-row">
         <div className="sm:w-40">
           <p className="mb-2 text-sm font-medium">Image</p>
-          <ImageUpload folder="services" value={mediaUrl} onChange={setMediaUrl} onUploadingChange={setUploading} label="Optional" />
+          <ImageUpload
+            folder="services"
+            value={mediaUrl}
+            onChange={(url) => {
+              // A replaced or removed upload that was never saved is deleted from storage.
+              if (url) uploads.add(url, uploadGeneration);
+              if (url !== mediaUrl) uploads.release(mediaUrl);
+              setMediaUrl(url);
+            }}
+            onUploadingChange={setUploading}
+            label="Optional"
+          />
           {fieldError("mediaUrl") && <p className="mt-1.5 text-xs text-red-600">{fieldError("mediaUrl")}</p>}
           <input type="hidden" name="mediaUrl" value={mediaUrl} />
         </div>

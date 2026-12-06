@@ -1,5 +1,5 @@
 import "server-only";
-import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { randomUUID } from "node:crypto";
 import type { CreateUploadInput, ImageContentType, StorageProvider, UploadTarget } from "./types";
@@ -67,6 +67,15 @@ function getClient(config: ReturnType<typeof getConfig>) {
 export function r2UrlPrefix() {
   const publicUrl = process.env.R2_PUBLIC_URL?.replace(/\/+$/, "");
   return publicUrl ? `${publicUrl}/` : null;
+}
+
+/** Deletes an uploaded image from the bucket (R2 treats missing keys as deleted). */
+export async function deleteR2Image(url: string) {
+  const config = getConfig();
+  const prefix = `${config.publicUrl}/`;
+  if (!url.startsWith(prefix)) throw new Error(`Not an R2 bucket URL: ${url}`);
+  const key = decodeURIComponent(url.slice(prefix.length).split(/[?#]/)[0]);
+  await getClient(config).send(new DeleteObjectCommand({ Bucket: config.bucket, Key: key }));
 }
 
 export const r2Storage: StorageProvider = {

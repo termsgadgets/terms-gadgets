@@ -23,12 +23,12 @@ type Filter = Record<string, unknown>;
 export function toProduct(product: DBProduct): ProductType {
   return {
     id: product._id.toString(),
-    category: product.category,
+    category: product.category ?? null,
     // Map subdocuments explicitly: lean() returns ObjectIds, which can't be sent to the client.
     collections: (product.collections ?? []).map((c) => ({ label: c.label, slug: c.slug })),
     description: product.description,
-    inventory: product.inventory,
-    price: product.price,
+    inventory: product.inventory ?? 0,
+    price: product.price ?? 0,
     title: product.title,
     images: product.images ?? [],
     variants: (product.variants ?? []).map((v) => ({
@@ -221,7 +221,7 @@ export async function getStoreProducts(
     const last = docs[docs.length - 1];
     nextCursor = encodeStoreCursor({
       s: filters.sort,
-      v: field === "createdAt" ? last.createdAt.toISOString() : last.price,
+      v: field === "createdAt" ? last.createdAt.toISOString() : (last.price ?? 0),
       id: last._id.toString(),
     });
   }

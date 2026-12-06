@@ -11,13 +11,22 @@ import { PRODUCT_CATEGORIES } from "@/lib/constants";
 import type { Collection, Product, ProductStatus } from "@/lib/types";
 import { cn, CURRENCY_SYMBOL, customerPrice, formatPrice } from "@/lib/utils";
 import { AddCircle, Gallery, Trash } from "iconsax-reactjs";
-import { CheckCircle2, Loader2 } from "lucide-react";
+import { CheckCircle2, Eraser, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { startTransition, useActionState, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
+import {
+  startTransition,
+  useActionState,
+  useRef,
+  useState,
+  useTransition,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import Dropdown from "../ui/dropdown";
 import ImageUpload, { ImageDropTile } from "./image-upload";
 import { uploadImage, validateImageFile } from "@/lib/upload-image";
+import { useResetOnLeave, useUploadTracker, type UploadTracker } from "@/lib/use-upload-tracker";
 import TextField from "../ui/text-field";
 import Textarea from "../ui/text-area";
 
@@ -40,7 +49,7 @@ const statusOptions: { label: string; value: ProductStatus }[] = [
 const STATUS_HINTS: Record<ProductStatus, string> = {
   active: "Visible in the store and available to buy.",
   inactive: "Hidden from the store, kept for later.",
-  draft: "Work in progress. Only admins can see it.",
+  draft: "Work in progress. Only admins can see it, and only the title is required.",
 };
 
 type OptionRow = { key: number; variantId?: string; mediaUrl: string; label: string; price: string };
@@ -68,14 +77,26 @@ const STATUS_MESSAGES: Record<ProductStatus, string> = {
 /* ─────────────────────────────── Page ─────────────────────────────── */
 
 export default function AddNewProductPage(props: { collections: Collection[] | null }) {
-  // Bumped after a successful save to remount (and so clear) the whole form.
+  const uploads = useUploadTracker();
+  // Empty again whenever the admin leaves the page (or clicks "Clear all").
+  const { resetKey, reset } = useResetOnLeave(uploads);
+
+  return <NewProductEditor key={resetKey} collections={props.collections} uploads={uploads} onClear={reset} />;
+}
+
+function NewProductEditor(props: { collections: Collection[] | null; uploads: UploadTracker; onClear: () => void }) {
+  const { uploads } = props;
+  // Bumped after a successful save to remount (and so clear) the form, keeping the success message.
   const [formKey, setFormKey] = useState(0);
 
   const [state, dispatch, pending] = useActionState<ProductMutationResult | null, FormData>(
     async (prev, formData) => {
       try {
         const result = await createProductAction(prev, formData);
-        if (!isActionError(result)) setFormKey((k) => k + 1);
+        if (!isActionError(result)) {
+          uploads.commit();
+          setFormKey((k) => k + 1);
+        }
         return result;
       } catch {
         return { error: "The product couldn't be saved. Please check your connection and try again." };
@@ -118,9 +139,11 @@ export default function AddNewProductPage(props: { collections: Collection[] | n
       <ProductForm
         key={formKey}
         collections={props.collections}
+        uploads={uploads}
         pending={pending}
         error={error}
         onSubmit={(formData) => startTransition(() => dispatch(formData))}
+        headerActions={<ClearFormButton onClear={props.onClear} disabled={pending} />}
       />
     </div>
   );
@@ -128,11 +151,28 @@ export default function AddNewProductPage(props: { collections: Collection[] | n
 
 /* ─────────────────────────────── Edit ─────────────────────────────── */
 
-export function EditProductPage({ product, collections }: { product: Product; collections: Collection[] | null }) {
+export function EditProductPage(props: { product: Product; collections: Collection[] | null }) {
+  const uploads = useUploadTracker();
+  // Leaving without saving drops the changes (and deletes photos uploaded meanwhile).
+  const { resetKey } = useResetOnLeave(uploads);
+  return <ProductEditor key={resetKey} {...props} uploads={uploads} />;
+}
+
+function ProductEditor({
+  product,
+  collections,
+  uploads,
+}: {
+  product: Product;
+  collections: Collection[] | null;
+  uploads: UploadTracker;
+}) {
   const [state, dispatch, pending] = useActionState<ProductMutationResult | null, FormData>(
     async (prev, formData) => {
       try {
-        return await updateProductAction(prev, formData);
+        const result = await updateProductAction(prev, formData);
+        if (!isActionError(result)) uploads.commit();
+        return result;
       } catch {
         return { error: "The changes couldn't be saved. Please check your connection and try again." };
       }
@@ -169,12 +209,43 @@ export function EditProductPage({ product, collections }: { product: Product; co
       <ProductForm
         product={product}
         collections={collections}
+        uploads={uploads}
         pending={pending}
         error={error}
         onSubmit={(formData) => startTransition(() => dispatch(formData))}
         headerActions={<DeleteProductButton product={product} disabled={pending} />}
       />
     </div>
+  );
+}
+
+/** Empties the add-product form (asks first, since it can't be undone). */
+function ClearFormButton({ onClear, disabled }: { onClear: () => void; disabled: boolean }) {
+  const [confirming, setConfirming] = useState(false);
+
+  return confirming ? (
+    <div className="flex items-center gap-2 rounded-full border border-stone-300 bg-background py-1 pr-1 pl-3 text-[13px]">
+      <span>Clear everything?</span>
+      <button
+        type="button"
+        onClick={onClear}
+        className="rounded-full bg-font px-3 py-1 font-medium text-white transition hover:bg-font-muted"
+      >
+        Clear
+      </button>
+      <button type="button" onClick={() => setConfirming(false)} className="rounded-full px-2 py-1 text-stone-600 hover:text-font">
+        Cancel
+      </button>
+    </div>
+  ) : (
+    <button
+      type="button"
+      onClick={() => setConfirming(true)}
+      disabled={disabled}
+      className="flex items-center gap-1.5 rounded-full border border-stone-300 bg-background px-4 py-2 text-[13px] font-medium text-primary shadow-sm transition hover:bg-stone-100 disabled:opacity-60"
+    >
+      <Eraser className="size-4" /> Clear all
+    </button>
   );
 }
 
@@ -248,6 +319,7 @@ function DeleteProductButton({ product, disabled }: { product: Product; disabled
 function ProductForm({
   product,
   collections,
+  uploads,
   pending,
   error,
   onSubmit,
@@ -256,10 +328,12 @@ function ProductForm({
   /** Present when editing: pre-fills the form and switches it to "edit" mode. */
   product?: Product;
   collections: Collection[] | null;
+  /** Deletes photos uploaded here that are removed before being saved. */
+  uploads: UploadTracker;
   pending: boolean;
   error: { error: string; path?: string } | null;
   onSubmit: (formData: FormData) => void;
-  /** Extra controls next to the save button (e.g. delete). */
+  /** Extra controls next to the save button (e.g. clear, delete). */
   headerActions?: ReactNode;
 }) {
   const editing = !!product;
@@ -267,7 +341,8 @@ function ProductForm({
   const nextKey = useRef(initialRows.length);
   const [title, setTitle] = useState(product?.title ?? "");
   const [description, setDescription] = useState(product?.description ?? "");
-  const [price, setPrice] = useState(product ? String(product.price) : "");
+  // Drafts can be saved without a price (stored as 0 → shown blank).
+  const [price, setPrice] = useState(product?.price ? String(product.price) : "");
   const [category, setCategory] = useState<string>(product?.category ?? "");
   const [status, setStatus] = useState<ProductStatus>(product?.status ?? "draft");
   const [options, setOptions] = useState<OptionRow[]>(initialRows);
@@ -283,6 +358,15 @@ function ProductForm({
   const busy = pending || uploading > 0;
 
   const fieldError = (path: string) => (error?.path === path ? error.error : undefined);
+
+  // Uploads that finish after this form was cleared are deleted instead of kept.
+  const [uploadGeneration] = useState(uploads.generation);
+  const uploaded = (url: string) => uploads.add(url, uploadGeneration);
+  /** An image upload replaced or removed `oldUrl` (`newUrl` is "" when removed). */
+  function swapped(oldUrl: string, newUrl: string) {
+    if (newUrl) uploaded(newUrl);
+    if (oldUrl !== newUrl) uploads.release(oldUrl);
+  }
 
   // Rows without an uploaded image are ignored; blank option prices are omitted (= use the product price).
   const variantsJson = JSON.stringify(
@@ -302,9 +386,7 @@ function ProductForm({
 
   function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    // Include the clicked button's name/value ("intent") in the submitted data.
-    const submitter = (e.nativeEvent as SubmitEvent).submitter;
-    onSubmit(new FormData(e.currentTarget, submitter));
+    onSubmit(new FormData(e.currentTarget));
   }
 
   const imagesJson = JSON.stringify(images.filter((i) => i.url).map((i) => i.url));
@@ -334,6 +416,7 @@ function ProductForm({
     const uploadOne = async ({ key, file }: { key: number; file: File }) => {
       try {
         const url = await uploadImage(file, "products");
+        uploaded(url);
         setImages((list) => list.map((i) => (i.key === key ? { key, url } : i)));
       } catch (e) {
         setImages((list) => list.filter((i) => i.key !== key));
@@ -370,26 +453,21 @@ function ProductForm({
         </div>
         <div className="flex flex-wrap items-center gap-3">
           {headerActions}
-          {!editing && (
           <button
             type="submit"
-            name="intent"
-            value="draft"
-            disabled={busy}
-            className="rounded-full border border-stone-300 bg-background px-4 py-2 text-[13px] font-medium text-primary shadow-sm transition hover:bg-stone-100 disabled:opacity-60"
-          >
-            Save as draft
-          </button>
-          )}
-          <button
-            type="submit"
-            name="intent"
-            value="publish"
             disabled={busy}
             className="flex items-center gap-2 rounded-full bg-primary px-5 py-2 text-[13px] font-medium text-font-light shadow-lg transition hover:bg-primary/85 disabled:opacity-60"
           >
             {pending && <Loader2 className="size-4 animate-spin" />}
-            {uploading > 0 ? "Uploading…" : pending ? "Saving…" : editing ? "Save changes" : "Save product"}
+            {uploading > 0
+              ? "Uploading…"
+              : pending
+                ? "Saving…"
+                : editing
+                  ? "Save changes"
+                  : status === "draft"
+                    ? "Save draft"
+                    : "Save product"}
           </button>
         </div>
       </div>
@@ -442,11 +520,13 @@ function ProductForm({
                       <ImageUpload
                         folder="products"
                         value={image.url}
-                        onChange={(url) =>
+                        removeLabel="Remove photo"
+                        onChange={(url) => {
+                          swapped(image.url, url);
                           setImages((list) =>
                             url ? list.map((i) => (i.key === image.key ? { ...i, url } : i)) : list.filter((i) => i.key !== image.key),
-                          )
-                        }
+                          );
+                        }}
                         onUploadingChange={trackUpload}
                       />
                     ) : (
@@ -506,7 +586,10 @@ function ProductForm({
                       folder="products"
                       label="Option photo"
                       value={option.mediaUrl}
-                      onChange={(url) => updateOption(option.key, { mediaUrl: url })}
+                      onChange={(url) => {
+                        swapped(option.mediaUrl, url);
+                        updateOption(option.key, { mediaUrl: url });
+                      }}
                       onUploadingChange={trackUpload}
                     />
 
@@ -534,7 +617,10 @@ function ProductForm({
 
                     <button
                       type="button"
-                      onClick={() => setOptions((rows) => rows.filter((r) => r.key !== option.key))}
+                      onClick={() => {
+                        uploads.release(option.mediaUrl);
+                        setOptions((rows) => rows.filter((r) => r.key !== option.key));
+                      }}
                       disabled={options.length === 1}
                       aria-label={`Remove option ${index + 1}`}
                       className="self-start rounded-full p-2 text-stone-400 transition hover:bg-red-50 hover:text-red-600 disabled:invisible"
@@ -613,7 +699,7 @@ function ProductForm({
               options={categoryOptions}
               label="Category"
               placeholder="Choose a product category"
-              defaultValue={product?.category}
+              defaultValue={product?.category ?? undefined}
               name="category"
               id="category"
               onChange={(v) => setCategory(String(v))}

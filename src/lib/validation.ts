@@ -224,7 +224,18 @@ export const createProductSchema = z.object({
     .default([]),
 });
 
-export type CreateProductInput = z.output<typeof createProductSchema>;
+/**
+ * Drafts can be saved unfinished: only the title is required. Anything else
+ * that is filled in is still checked. Blank fields arrive as `undefined`.
+ */
+export const draftProductSchema = createProductSchema.extend({
+  category: createProductSchema.shape.category.optional(),
+  price: createProductSchema.shape.price.optional(),
+  inventory: createProductSchema.shape.inventory.optional(),
+  status: z.literal("draft"),
+});
+
+export type CreateProductInput = z.output<typeof createProductSchema> | z.output<typeof draftProductSchema>;
 
 /* ─────────────────────────── Admin: collections ─────────────────────────── */
 

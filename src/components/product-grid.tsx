@@ -86,7 +86,7 @@ export function ProductGrid({ filters, categories, onQuickView, onTotalChange, o
           <ProductCard
             key={p.id}
             product={p}
-            categoryName={categoryName(p.category)}
+            categoryName={p.category ? categoryName(p.category) : undefined}
             onQuickView={onQuickView}
             preload={i < 4}
           />

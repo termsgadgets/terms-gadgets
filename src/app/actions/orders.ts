@@ -114,6 +114,8 @@ export async function placeOrderAction(
 
       // The same price the storefront shows: the admin's price plus half the VAT.
       const basePrice = variant?.price ?? product.price;
+      // Active products always have a price; this only guards against bad data.
+      if (basePrice == null) return sendError(`"${product.title}" is not available right now`, "items");
       const unitPrice = customerPrice(basePrice);
       includedVat += (unitPrice - basePrice) * line.quantity;
 
@@ -130,10 +132,11 @@ export async function placeOrderAction(
 
     for (const [productId, quantity] of requestedPerProduct) {
       const product = byId.get(productId)!;
-      if (product.inventory < quantity) {
+      const inStock = product.inventory ?? 0;
+      if (inStock < quantity) {
         return sendError(
-          product.inventory > 0
-            ? `Only ${product.inventory} of "${product.title}" left in stock`
+          inStock > 0
+            ? `Only ${inStock} of "${product.title}" left in stock`
             : `"${product.title}" is out of stock`,
           "items",
         );
