@@ -67,7 +67,8 @@ export function formatDeliveryEta(minDays: number, maxDays: number) {
 /** Shown when a product has no variant images yet. */
 export const PRODUCT_IMAGE_FALLBACK = "/logo.jpeg";
 
-const NEW_PRODUCT_DAYS = 30;
+/** Products this many days old or less get the "New" badge (2 weeks). */
+const NEW_PRODUCT_DAYS = 14;
 
 export function getVariant(product: Product, variantId?: string) {
   return variantId ? product.variants.find((v) => v.id === variantId) : undefined;
@@ -141,10 +142,10 @@ export function addedVat(order: { total: number; subtotal: number; shippingFee: 
   return Math.max(0, Math.round((order.total - order.subtotal - order.shippingFee) * 100) / 100);
 }
 
-/** "New" badge: added within the last 30 days. */
+/** "New" badge: added 2 weeks ago or less. */
 export function isNewProduct(product: Product) {
   const created = new Date(product.createdAt).getTime();
-  return Date.now() - created < NEW_PRODUCT_DAYS * 24 * 60 * 60 * 1000;
+  return Date.now() - created <= NEW_PRODUCT_DAYS * 24 * 60 * 60 * 1000;
 }
 
 /**
