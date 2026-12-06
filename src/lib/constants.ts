@@ -187,3 +187,14 @@ export const BOOKING_STATUS_LABELS_CUSTOMER: Record<BookingStatus, string> = {
   declined: "Declined",
   cancelled: "Cancelled",
 };
+
+/* ─────────────────────────────── Business ─────────────────────────────── */
+
+/** Registration details shown on the About page and in the footer (public CAC record). */
+export const BUSINESS_INFO = {
+  registeredName: "TERMS GADGETS AND SERVICES",
+  /** e.g. "BN 1234567" or "RC 1234567". null hides it until the number is available. */
+  registrationNumber: null as string | null,
+  registeredAddress: "14, Nevis Street, Mission Road, Benin City, Edo State, Nigeria",
+  registeredWith: "Registered with the Corporate Affairs Commission (CAC), Nigeria",
+};

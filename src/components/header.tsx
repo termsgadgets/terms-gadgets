@@ -51,7 +51,7 @@ export function Header({ query, onQueryChange, freeShippingThreshold, showServic
             <a href="#shop" className="hover:text-secondary">Shop</a>
             <a href="#collections" className="hover:text-secondary">Collections</a>
             {showServicesLink && <a href="#services" className="hover:text-secondary">Services</a>}
-            <a href="#footer" className="hover:text-secondary">About</a>
+            <Link href="/about" className="hover:text-secondary">About</Link>
           </nav>
 
           {/* Search field: clicking anywhere on it opens the search modal. It shows the

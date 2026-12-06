@@ -1,15 +1,18 @@
 "use client";
 
+import Link from "next/link";
+import { BUSINESS_INFO } from "@/lib/constants";
 import { useUI } from "./providers";
 
 const CONTACT = "Contact support";
+const ABOUT = "About us";
 
 export function Footer() {
   const { open } = useUI();
   const columns = [
-    { title: "Shop", links: ["New arrivals", "Best sellers", "Sale"] },
+    { title: "Shop", links: ["New arrivals", "Best sellers"] },
     { title: "Help", links: ["Shipping", "Returns", CONTACT] },
-    { title: "Company", links: ["Our story", "Journal"] },
+    { title: "Company", links: [ABOUT, "Journal"] },
   ];
 
   return (
@@ -51,6 +54,10 @@ export function Footer() {
                     >
                       {l}
                     </button>
+                  ) : l === ABOUT ? (
+                    <Link href="/about" className="hover:text-white">
+                      {l}
+                    </Link>
                   ) : (
                     <a href="#" className="hover:text-white">
                       {l}
@@ -64,7 +71,8 @@ export function Footer() {
       </div>
       <div className="border-t border-white/10">
         <p className="mx-auto max-w-7xl px-4 py-6 text-xs text-font-light-muted sm:px-6 lg:px-8">
-          © 2026 Terms Gadgets. All rights reserved.
+          © 2026 Terms Gadgets. All rights reserved. · {BUSINESS_INFO.registeredName}
+          {BUSINESS_INFO.registrationNumber && ` · ${BUSINESS_INFO.registrationNumber}`} · {BUSINESS_INFO.registeredWith}
         </p>
       </div>
     </footer>
